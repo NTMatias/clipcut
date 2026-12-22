@@ -1,13 +1,13 @@
 [package]
 name = "clipcut"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Recortador de video sin perdida y compresor inteligente para Discord (10 MB) en Rust"
 license = "MIT"
 repository = "https://github.com/NTMatias/clipcut"
 
 [dependencies]
-iced = { version = "0.13", features = ["tokio"] }
+iced = { version = "0.13", default-features = false, features = ["tiny-skia", "fira-sans", "tokio", "canvas"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rfd = "0.15"

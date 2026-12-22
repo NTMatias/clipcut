@@ -2,6 +2,12 @@ use serde::Deserialize;
 use std::path::Path;
 use std::process::Command;
 
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+
+#[cfg(windows)]
+use crate::encoder::CREATE_NO_WINDOW;
+
 #[derive(Debug, Clone, Default)]
 pub struct MediaInfo {
     pub path: String,
@@ -36,31 +42,37 @@ struct FfprobeStream {
 }
 
 pub fn check_ffmpeg_available() -> bool {
-    let ffmpeg_ok = Command::new("ffmpeg")
-        .arg("-version")
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false);
-    let ffprobe_ok = Command::new("ffprobe")
-        .arg("-version")
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false);
+    let mut ff = Command::new("ffmpeg");
+    ff.arg("-version");
+    #[cfg(windows)]
+    ff.creation_flags(CREATE_NO_WINDOW);
+    let ffmpeg_ok = ff.output().map(|o| o.status.success()).unwrap_or(false);
+
+    let mut fp = Command::new("ffprobe");
+    fp.arg("-version");
+    #[cfg(windows)]
+    fp.creation_flags(CREATE_NO_WINDOW);
+    let ffprobe_ok = fp.output().map(|o| o.status.success()).unwrap_or(false);
+
     ffmpeg_ok && ffprobe_ok
 }
 
 pub fn probe_media(path: &Path) -> Result<MediaInfo, String> {
     let path_str = path.to_string_lossy().to_string();
-    let output = Command::new("ffprobe")
-        .args([
-            "-v",
-            "quiet",
-            "-print_format",
-            "json",
-            "-show_format",
-            "-show_streams",
-            &path_str,
-        ])
+    let mut cmd = Command::new("ffprobe");
+    cmd.args([
+        "-v",
+        "quiet",
+        "-print_format",
+        "json",
+        "-show_format",
+        "-show_streams",
+        &path_str,
+    ]);
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+
+    let output = cmd
         .output()
         .map_err(|e| format!("No se pudo ejecutar ffprobe: {}", e))?;
 
