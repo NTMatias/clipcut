@@ -633,10 +633,8 @@ fn preset_button(state: &ClipCut, mode: ExportMode) -> Element<'_, Message> {
 
 fn view_header(state: &ClipCut) -> Element<'_, Message> {
     let logo = container(text("CC").size(16).color(Color::WHITE))
-        .width(Length::Fixed(40.0))
-        .height(Length::Fixed(40.0))
-        .center_x(Length::Fill)
-        .center_y(Length::Fill)
+        .center_x(Length::Fixed(40.0))
+        .center_y(Length::Fixed(40.0))
         .style(theme::brand_icon_style);
 
     let enc_badge = if state.selected_encoder.is_hardware() {

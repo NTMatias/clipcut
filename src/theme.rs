@@ -6,7 +6,7 @@ use iced::theme::Palette;
 use iced::widget::{
     button, checkbox, container, pick_list, progress_bar, scrollable, slider, text_input,
 };
-use iced::{color, Background, Border, Color, Gradient, Radians, Shadow, Theme, Vector};
+use iced::{color, Background, Border, Color, Gradient, Radians, Shadow, Theme};
 
 // ── Paleta Cinema Studio Violet & Sunset ─────────────────────────────────────
 
@@ -119,16 +119,7 @@ pub fn card_style(_theme: &Theme) -> container::Style {
             width: 1.0,
             radius: 14.0.into(),
         },
-        shadow: Shadow {
-            color: Color {
-                r: 0.0,
-                g: 0.0,
-                b: 0.0,
-                a: 0.42,
-            },
-            offset: Vector::new(0.0, 8.0),
-            blur_radius: 22.0,
-        },
+        shadow: Shadow::default(),
         text_color: Some(TEXT_PRIMARY),
     }
 }
@@ -151,20 +142,11 @@ pub fn dock_style(_theme: &Theme) -> container::Style {
             },
         )),
         border: Border {
-            color: with_alpha(VIOLET_LIGHT, 0.28),
-            width: 1.0,
+            color: with_alpha(VIOLET_LIGHT, 0.34),
+            width: 1.2,
             radius: 16.0.into(),
         },
-        shadow: Shadow {
-            color: Color {
-                r: 0.0,
-                g: 0.0,
-                b: 0.0,
-                a: 0.55,
-            },
-            offset: Vector::new(0.0, 10.0),
-            blur_radius: 28.0,
-        },
+        shadow: Shadow::default(),
         text_color: Some(TEXT_PRIMARY),
     }
 }
@@ -173,15 +155,11 @@ pub fn warning_card_style(_theme: &Theme) -> container::Style {
     container::Style {
         background: Some(Background::Color(with_alpha(AMBER, 0.12))),
         border: Border {
-            color: with_alpha(AMBER, 0.48),
+            color: with_alpha(AMBER, 0.55),
             width: 1.2,
             radius: 12.0.into(),
         },
-        shadow: Shadow {
-            color: with_alpha(AMBER, 0.14),
-            offset: Vector::new(0.0, 4.0),
-            blur_radius: 14.0,
-        },
+        shadow: Shadow::default(),
         text_color: Some(TEXT_PRIMARY),
     }
 }
@@ -192,19 +170,15 @@ pub fn dropzone_style(is_hovered: bool, has_media: bool) -> impl Fn(&Theme) -> c
             container::Style {
                 background: Some(linear_gradient(
                     FRAC_PI_2,
-                    with_alpha(VIOLET, 0.24),
-                    with_alpha(CYAN, 0.20),
+                    with_alpha(VIOLET, 0.26),
+                    with_alpha(CYAN, 0.22),
                 )),
                 border: Border {
                     color: CYAN,
                     width: 2.2,
                     radius: 16.0.into(),
                 },
-                shadow: Shadow {
-                    color: with_alpha(CYAN, 0.42),
-                    offset: Vector::new(0.0, 0.0),
-                    blur_radius: 26.0,
-                },
+                shadow: Shadow::default(),
                 text_color: Some(TEXT_PRIMARY),
             }
         } else if has_media {
@@ -215,20 +189,11 @@ pub fn dropzone_style(is_hovered: bool, has_media: bool) -> impl Fn(&Theme) -> c
                     with_alpha(CARD_BG, 0.84),
                 )),
                 border: Border {
-                    color: with_alpha(CYAN, 0.30),
-                    width: 1.0,
+                    color: with_alpha(CYAN, 0.34),
+                    width: 1.1,
                     radius: 14.0.into(),
                 },
-                shadow: Shadow {
-                    color: Color {
-                        r: 0.0,
-                        g: 0.0,
-                        b: 0.0,
-                        a: 0.38,
-                    },
-                    offset: Vector::new(0.0, 6.0),
-                    blur_radius: 20.0,
-                },
+                shadow: Shadow::default(),
                 text_color: Some(TEXT_PRIMARY),
             }
         } else {
@@ -239,15 +204,11 @@ pub fn dropzone_style(is_hovered: bool, has_media: bool) -> impl Fn(&Theme) -> c
                     with_alpha(MAGENTA, 0.05),
                 )),
                 border: Border {
-                    color: with_alpha(VIOLET_LIGHT, 0.34),
+                    color: with_alpha(VIOLET_LIGHT, 0.36),
                     width: 1.4,
                     radius: 16.0.into(),
                 },
-                shadow: Shadow {
-                    color: with_alpha(VIOLET, 0.14),
-                    offset: Vector::new(0.0, 6.0),
-                    blur_radius: 22.0,
-                },
+                shadow: Shadow::default(),
                 text_color: Some(TEXT_PRIMARY),
             }
         }
@@ -260,7 +221,7 @@ pub fn badge_style(accent: Color) -> impl Fn(&Theme) -> container::Style {
         border: Border {
             color: with_alpha(accent, 0.50),
             width: 1.0,
-            radius: 999.0.into(),
+            radius: 10.0.into(),
         },
         text_color: Some(mix(accent, Color::WHITE, 0.45)),
         ..Default::default()
@@ -271,7 +232,7 @@ pub fn inner_box_style(_theme: &Theme) -> container::Style {
     container::Style {
         background: Some(Background::Color(INPUT_BG)),
         border: Border {
-            color: with_alpha(VIOLET_LIGHT, 0.14),
+            color: with_alpha(VIOLET_LIGHT, 0.16),
             width: 1.0,
             radius: 10.0.into(),
         },
@@ -284,15 +245,11 @@ pub fn brand_icon_style(_theme: &Theme) -> container::Style {
     container::Style {
         background: Some(linear_gradient(0.75, VIOLET, MAGENTA)),
         border: Border {
-            color: with_alpha(Color::WHITE, 0.28),
-            width: 1.0,
+            color: with_alpha(Color::WHITE, 0.32),
+            width: 1.2,
             radius: 12.0.into(),
         },
-        shadow: Shadow {
-            color: with_alpha(MAGENTA, 0.38),
-            offset: Vector::new(0.0, 4.0),
-            blur_radius: 16.0,
-        },
+        shadow: Shadow::default(),
         text_color: Some(Color::WHITE),
     }
 }
@@ -339,33 +296,25 @@ pub fn primary_cta_button(_theme: &Theme, status: button::Status) -> button::Sty
             background: Some(linear_gradient(FRAC_PI_2, VIOLET, MAGENTA)),
             text_color: Color::WHITE,
             border: Border {
-                color: with_alpha(Color::WHITE, 0.25),
+                color: with_alpha(Color::WHITE, 0.28),
                 width: 1.0,
                 radius: 12.0.into(),
             },
-            shadow: Shadow {
-                color: with_alpha(MAGENTA, 0.42),
-                offset: Vector::new(0.0, 5.0),
-                blur_radius: 18.0,
-            },
+            shadow: Shadow::default(),
         },
         button::Status::Hovered => button::Style {
             background: Some(linear_gradient(
                 FRAC_PI_2,
-                mix(VIOLET, Color::WHITE, 0.14),
-                mix(MAGENTA, Color::WHITE, 0.14),
+                mix(VIOLET, Color::WHITE, 0.16),
+                mix(MAGENTA, Color::WHITE, 0.16),
             )),
             text_color: Color::WHITE,
             border: Border {
-                color: with_alpha(Color::WHITE, 0.42),
-                width: 1.0,
+                color: with_alpha(Color::WHITE, 0.58),
+                width: 1.2,
                 radius: 12.0.into(),
             },
-            shadow: Shadow {
-                color: with_alpha(MAGENTA, 0.62),
-                offset: Vector::new(0.0, 6.0),
-                blur_radius: 24.0,
-            },
+            shadow: Shadow::default(),
         },
         button::Status::Pressed => button::Style {
             background: Some(linear_gradient(
@@ -375,15 +324,11 @@ pub fn primary_cta_button(_theme: &Theme, status: button::Status) -> button::Sty
             )),
             text_color: with_alpha(Color::WHITE, 0.92),
             border: Border {
-                color: with_alpha(Color::WHITE, 0.18),
+                color: with_alpha(Color::WHITE, 0.22),
                 width: 1.0,
                 radius: 12.0.into(),
             },
-            shadow: Shadow {
-                color: with_alpha(VIOLET, 0.30),
-                offset: Vector::new(0.0, 2.0),
-                blur_radius: 10.0,
-            },
+            shadow: Shadow::default(),
         },
         button::Status::Disabled => button::Style {
             background: Some(Background::Color(with_alpha(VIOLET, 0.22))),
@@ -411,21 +356,17 @@ pub fn secondary_button(_theme: &Theme, status: button::Status) -> button::Style
             shadow: Shadow::default(),
         },
         button::Status::Hovered => button::Style {
-            background: Some(Background::Color(with_alpha(VIOLET_LIGHT, 0.22))),
+            background: Some(Background::Color(with_alpha(VIOLET_LIGHT, 0.24))),
             text_color: Color::WHITE,
             border: Border {
                 color: VIOLET_LIGHT,
-                width: 1.0,
+                width: 1.2,
                 radius: 10.0.into(),
             },
-            shadow: Shadow {
-                color: with_alpha(VIOLET, 0.28),
-                offset: Vector::new(0.0, 3.0),
-                blur_radius: 12.0,
-            },
+            shadow: Shadow::default(),
         },
         button::Status::Pressed => button::Style {
-            background: Some(Background::Color(with_alpha(VIOLET, 0.26))),
+            background: Some(Background::Color(with_alpha(VIOLET, 0.28))),
             text_color: Color::WHITE,
             border: Border {
                 color: VIOLET,
@@ -460,18 +401,14 @@ pub fn accent_action_button(accent: Color) -> impl Fn(&Theme, button::Status) ->
             shadow: Shadow::default(),
         },
         button::Status::Hovered => button::Style {
-            background: Some(Background::Color(with_alpha(accent, 0.30))),
+            background: Some(Background::Color(with_alpha(accent, 0.32))),
             text_color: Color::WHITE,
             border: Border {
-                color: accent,
-                width: 1.0,
+                color: mix(accent, Color::WHITE, 0.20),
+                width: 1.2,
                 radius: 10.0.into(),
             },
-            shadow: Shadow {
-                color: with_alpha(accent, 0.32),
-                offset: Vector::new(0.0, 3.0),
-                blur_radius: 12.0,
-            },
+            shadow: Shadow::default(),
         },
         button::Status::Pressed => button::Style {
             background: Some(Background::Color(with_alpha(accent, 0.40))),
@@ -567,20 +504,16 @@ pub fn preset_card_button(
                 button::Status::Hovered => button::Style {
                     background: Some(linear_gradient(
                         0.7,
-                        with_alpha(accent, 0.28),
-                        with_alpha(CARD_BG_ELEVATED, 0.94),
+                        with_alpha(accent, 0.32),
+                        with_alpha(CARD_BG_ELEVATED, 0.96),
                     )),
                     text_color: Color::WHITE,
                     border: Border {
-                        color: mix(accent, Color::WHITE, 0.22),
+                        color: mix(accent, Color::WHITE, 0.30),
                         width: 1.8,
                         radius: 12.0.into(),
                     },
-                    shadow: Shadow {
-                        color: with_alpha(accent, 0.42),
-                        offset: Vector::new(0.0, 4.0),
-                        blur_radius: 16.0,
-                    },
+                    shadow: Shadow::default(),
                 },
                 _ => button::Style {
                     background: Some(linear_gradient(
@@ -594,28 +527,20 @@ pub fn preset_card_button(
                         width: 1.6,
                         radius: 12.0.into(),
                     },
-                    shadow: Shadow {
-                        color: with_alpha(accent, 0.30),
-                        offset: Vector::new(0.0, 4.0),
-                        blur_radius: 14.0,
-                    },
+                    shadow: Shadow::default(),
                 },
             }
         } else {
             match status {
                 button::Status::Hovered => button::Style {
-                    background: Some(Background::Color(with_alpha(accent, 0.11))),
-                    text_color: TEXT_PRIMARY,
+                    background: Some(Background::Color(with_alpha(accent, 0.15))),
+                    text_color: Color::WHITE,
                     border: Border {
-                        color: with_alpha(accent, 0.55),
-                        width: 1.1,
+                        color: with_alpha(accent, 0.68),
+                        width: 1.2,
                         radius: 12.0.into(),
                     },
-                    shadow: Shadow {
-                        color: with_alpha(accent, 0.16),
-                        offset: Vector::new(0.0, 3.0),
-                        blur_radius: 10.0,
-                    },
+                    shadow: Shadow::default(),
                 },
                 button::Status::Pressed => button::Style {
                     background: Some(Background::Color(with_alpha(accent, 0.18))),
@@ -772,7 +697,7 @@ pub fn slider_style(accent: Color) -> impl Fn(&Theme, slider::Status) -> slider:
                 border: Border {
                     color: Color::TRANSPARENT,
                     width: 0.0,
-                    radius: 999.0.into(),
+                    radius: 2.5.into(),
                 },
             },
             handle: slider::Handle {
@@ -784,7 +709,7 @@ pub fn slider_style(accent: Color) -> impl Fn(&Theme, slider::Status) -> slider:
                 } else {
                     mix(accent, Color::WHITE, 0.3)
                 }),
-                border_width: 2.2,
+                border_width: 2.0,
                 border_color: accent,
             },
         }
@@ -798,7 +723,7 @@ pub fn progress_bar_style(_theme: &Theme) -> progress_bar::Style {
         border: Border {
             color: with_alpha(VIOLET_LIGHT, 0.18),
             width: 1.0,
-            radius: 999.0.into(),
+            radius: 4.0.into(),
         },
     }
 }
@@ -817,7 +742,7 @@ pub fn scrollable_style(_theme: &Theme, status: scrollable::Status) -> scrollabl
             border: Border {
                 color: Color::TRANSPARENT,
                 width: 0.0,
-                radius: 999.0.into(),
+                radius: 4.0.into(),
             },
         },
     };
