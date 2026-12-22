@@ -1,6 +1,6 @@
 use serde::Deserialize;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -124,4 +124,54 @@ pub fn probe_media(path: &Path) -> Result<MediaInfo, String> {
     }
 
     Ok(info)
+}
+
+/// Extrae un fotograma PNG real en `secs` (escalado a 640px de ancho) mediante pipe.
+pub async fn extract_preview_frame(path: String, secs: f64) -> Result<Vec<u8>, String> {
+    let clamped = secs.max(0.0);
+    let mut cmd = tokio::process::Command::new("ffmpeg");
+    cmd.args([
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-ss",
+        &format!("{:.3}", clamped),
+        "-i",
+        &path,
+        "-frames:v",
+        "1",
+        "-vf",
+        "scale=640:-2",
+        "-f",
+        "image2pipe",
+        "-vcodec",
+        "png",
+        "-",
+    ])
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped());
+
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+
+    let output = cmd
+        .output()
+        .await
+        .map_err(|e| format!("No se pudo extraer fotograma: {}", e))?;
+
+    if !output.status.success() {
+        let err = String::from_utf8_lossy(&output.stderr);
+        let msg = if err.trim().is_empty() {
+            "FFmpeg no devolvió ningún fotograma.".to_string()
+        } else {
+            err.trim().to_string()
+        };
+        return Err(msg);
+    }
+
+    if output.stdout.is_empty() {
+        return Err("El fotograma extraído está vacío.".to_string());
+    }
+
+    Ok(output.stdout)
 }

@@ -10,20 +10,21 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use iced::widget::{
-    button, checkbox, column, container, pick_list, progress_bar, row, scrollable, slider, text,
-    text_input, Space,
+    button, checkbox, column, container, image, pick_list, progress_bar, row, scrollable, slider,
+    text, text_input, Space,
 };
 use iced::{
-    event, window, Alignment, Color, Element, Event, Font, Length, Size, Subscription, Task,
+    event, window, Alignment, Color, ContentFit, Element, Event, Font, Length, Size, Subscription,
+    Task,
 };
 use tokio::io::{AsyncBufReadExt, BufReader};
 
 use bitrate::{calculate_bitrate_plan, format_timecode, format_timecode_short, parse_timecode};
 use encoder::{
-    build_ffmpeg_args, detect_encoders, parse_progress_line, suggested_output_path, ExportMode,
-    ExportOptions, VideoEncoder,
+    build_ffmpeg_args, detect_encoders, parse_progress_line, suggested_output_path, AspectCrop,
+    ExportMode, ExportOptions, SpeedPreset, VideoEncoder, VolumeLevel,
 };
-use probe::{check_ffmpeg_available, probe_media, MediaInfo};
+use probe::{check_ffmpeg_available, extract_preview_frame, probe_media, MediaInfo};
 use timeline::{Timeline, TimelineEvent};
 
 #[cfg(windows)]
@@ -32,8 +33,10 @@ use std::os::windows::process::CommandExt;
 use encoder::CREATE_NO_WINDOW;
 
 fn main() -> iced::Result {
+    std::env::set_var("WGPU_POWER_PREFERENCE", "low");
+
     iced::application(
-        "ClipCut v0.2 — Estudio de Recorte y Compresión Inteligente",
+        "ClipCut v0.3 — Estudio Minimalista de Recorte y Compresión",
         update,
         view,
     )
@@ -41,8 +44,8 @@ fn main() -> iced::Result {
     .default_font(Font::with_name("Fira Sans"))
     .subscription(subscription)
     .window(window::Settings {
-        size: Size::new(980.0, 740.0),
-        min_size: Some(Size::new(880.0, 640.0)),
+        size: Size::new(1160.0, 740.0),
+        min_size: Some(Size::new(960.0, 640.0)),
         ..Default::default()
     })
     .run_with(ClipCut::new)
@@ -54,6 +57,14 @@ enum QuickTrim {
     First30,
     Last30,
     MiddleHalf,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum PreviewTarget {
+    Start,
+    Middle,
+    End,
+    Refresh,
 }
 
 #[derive(Debug, Clone)]
@@ -69,14 +80,20 @@ enum Message {
     NudgeStart(f64),
     NudgeEnd(f64),
     ApplyQuickTrim(QuickTrim),
+    RequestPreview(PreviewTarget),
+    PreviewLoaded(u64, f64, Result<Vec<u8>, String>),
     CustomMbChanged(String),
     ModeSelected(ExportMode),
+    CropSelected(AspectCrop),
+    SpeedSelected(SpeedPreset),
+    VolumeSelected(VolumeLevel),
     EncoderSelected(VideoEncoder),
     MuteAudioToggled(bool),
     Cap30FpsToggled(bool),
     RunExport,
     ExportFinished(Result<PathBuf, String>),
     ProgressTick,
+    ClearFlash(u64),
     OpenVideo,
     OpenOutputFolder,
     RecheckFfmpeg,
@@ -87,6 +104,9 @@ struct ClipCut {
     encoders: Vec<VideoEncoder>,
     selected_encoder: VideoEncoder,
     mode: ExportMode,
+    crop: AspectCrop,
+    speed: SpeedPreset,
+    volume: VolumeLevel,
     mute_audio: bool,
     cap_30fps: bool,
     media: Option<MediaInfo>,
@@ -96,6 +116,11 @@ struct ClipCut {
     start_input: String,
     end_input: String,
     custom_mb_input: String,
+    preview_handle: Option<image::Handle>,
+    preview_time_secs: Option<f64>,
+    preview_loading: bool,
+    preview_error: Option<String>,
+    preview_seq: u64,
     running: bool,
     progress: f32,
     shared_progress: Arc<Mutex<f32>>,
@@ -103,6 +128,8 @@ struct ClipCut {
     last_output_size_mb: Option<f64>,
     status: String,
     status_is_error: bool,
+    flash_msg: Option<String>,
+    flash_seq: u64,
 }
 
 impl ClipCut {
@@ -116,7 +143,7 @@ impl ClipCut {
         let selected_encoder = encoders[0];
         let status = if ffmpeg_ok {
             format!(
-                "Listo · Arrastra un video o selecciona un archivo ({})",
+                "Listo · Arrastra o abre un video ({})",
                 selected_encoder.short_badge()
             )
         } else {
@@ -129,6 +156,9 @@ impl ClipCut {
                 encoders,
                 selected_encoder,
                 mode: ExportMode::Discord10Mb,
+                crop: AspectCrop::Original,
+                speed: SpeedPreset::Normal1x,
+                volume: VolumeLevel::V100,
                 mute_audio: false,
                 cap_30fps: false,
                 media: None,
@@ -138,6 +168,11 @@ impl ClipCut {
                 start_input: "00:00:00".to_string(),
                 end_input: "00:00:00".to_string(),
                 custom_mb_input: "15".to_string(),
+                preview_handle: None,
+                preview_time_secs: None,
+                preview_loading: false,
+                preview_error: None,
+                preview_seq: 0,
                 running: false,
                 progress: 0.0,
                 shared_progress: Arc::new(Mutex::new(0.0)),
@@ -145,16 +180,31 @@ impl ClipCut {
                 last_output_size_mb: None,
                 status,
                 status_is_error: !ffmpeg_ok,
+                flash_msg: None,
+                flash_seq: 0,
             },
             Task::none(),
         )
     }
 
-    fn load_file(&mut self, path: PathBuf) {
+    fn trigger_flash(&mut self, msg: impl Into<String>) -> Task<Message> {
+        self.flash_seq = self.flash_seq.wrapping_add(1);
+        let seq = self.flash_seq;
+        self.flash_msg = Some(msg.into());
+        Task::perform(
+            async move {
+                tokio::time::sleep(Duration::from_millis(2400)).await;
+                seq
+            },
+            Message::ClearFlash,
+        )
+    }
+
+    fn load_file(&mut self, path: PathBuf) -> Task<Message> {
         self.is_drag_hovered = false;
         if !self.ffmpeg_ok {
             self.set_error("Instala FFmpeg primero: winget install Gyan.FFmpeg");
-            return;
+            return Task::none();
         }
         match probe_media(&path) {
             Ok(info) => {
@@ -175,12 +225,38 @@ impl ClipCut {
                 self.last_output = None;
                 self.last_output_size_mb = None;
                 self.progress = 0.0;
+                self.preview_handle = None;
+                self.preview_error = None;
+                self.preview_time_secs = Some(0.0);
                 self.media = Some(info);
+                self.request_preview_at(0.0)
             }
             Err(e) => {
                 self.set_error(format!("Error analizando video: {}", e));
+                Task::none()
             }
         }
+    }
+
+    fn request_preview_at(&mut self, secs: f64) -> Task<Message> {
+        let Some(media) = &self.media else {
+            return Task::none();
+        };
+        let max_t = (media.duration_secs - 0.05).max(0.0);
+        let target = secs.clamp(0.0, max_t);
+        let path = media.path.clone();
+        self.preview_seq = self.preview_seq.wrapping_add(1);
+        let seq = self.preview_seq;
+        self.preview_loading = true;
+        self.preview_error = None;
+        self.preview_time_secs = Some(target);
+        Task::perform(
+            async move {
+                let res = extract_preview_frame(path, target).await;
+                (seq, target, res)
+            },
+            |(s, t, r)| Message::PreviewLoaded(s, t, r),
+        )
     }
 
     fn set_status(&mut self, msg: impl Into<String>) {
@@ -206,11 +282,25 @@ impl ClipCut {
         (self.end_secs - self.start_secs).max(0.0)
     }
 
+    fn effective_duration(&self) -> f64 {
+        let clip = self.clip_duration();
+        if self.mode.supports_reencode_transforms() {
+            self.speed.effective_duration(clip)
+        } else {
+            clip
+        }
+    }
+
     fn target_mb(&self) -> Option<f64> {
         match self.mode {
             ExportMode::Discord10Mb => Some(9.5),
             ExportMode::WhatsApp25Mb => Some(24.0),
-            ExportMode::CustomMb => self.custom_mb_input.trim().replace(',', ".").parse::<f64>().ok(),
+            ExportMode::CustomMb => self
+                .custom_mb_input
+                .trim()
+                .replace(',', ".")
+                .parse::<f64>()
+                .ok(),
             _ => None,
         }
     }
@@ -219,6 +309,9 @@ impl ClipCut {
         ExportOptions {
             mute_audio: self.mute_audio,
             cap_30fps: self.cap_30fps,
+            crop: self.crop,
+            speed: self.speed,
+            volume: self.volume,
         }
     }
 }
@@ -228,7 +321,7 @@ fn subscription(state: &ClipCut) -> Subscription<Message> {
     if state.running {
         Subscription::batch([
             events,
-            iced::time::every(Duration::from_millis(180)).map(|_| Message::ProgressTick),
+            iced::time::every(Duration::from_millis(160)).map(|_| Message::ProgressTick),
         ])
     } else {
         events
@@ -246,6 +339,7 @@ fn update(state: &mut ClipCut, message: Message) -> Task<Message> {
                     "FFmpeg listo · Encoder activo: {}",
                     state.selected_encoder.short_badge()
                 ));
+                return state.trigger_flash("✓ FFmpeg detectado");
             } else {
                 state.set_error("Aún no se encuentra ffmpeg/ffprobe en PATH.");
             }
@@ -262,7 +356,7 @@ fn update(state: &mut ClipCut, message: Message) -> Task<Message> {
                 Message::FileSelected,
             );
         }
-        Message::FileSelected(Some(path)) => state.load_file(path),
+        Message::FileSelected(Some(path)) => return state.load_file(path),
         Message::FileSelected(None) => {}
         Message::EventOccurred(Event::Window(window::Event::FileHovered(_))) => {
             state.is_drag_hovered = true;
@@ -272,7 +366,7 @@ fn update(state: &mut ClipCut, message: Message) -> Task<Message> {
         }
         Message::EventOccurred(Event::Window(window::Event::FileDropped(path))) => {
             state.is_drag_hovered = false;
-            state.load_file(path);
+            return state.load_file(path);
         }
         Message::EventOccurred(_) => {}
         Message::TimelineChanged(ev) => {
@@ -312,22 +406,22 @@ fn update(state: &mut ClipCut, message: Message) -> Task<Message> {
             state.start_input = v.clone();
             if let Ok(parsed) = parse_timecode(&v) {
                 let dur = state.duration_secs();
-                if dur > 0.0 {
-                    state.start_secs = parsed.clamp(0.0, dur);
+                state.start_secs = if dur > 0.0 {
+                    parsed.clamp(0.0, dur)
                 } else {
-                    state.start_secs = parsed.max(0.0);
-                }
+                    parsed.max(0.0)
+                };
             }
         }
         Message::EndChanged(v) => {
             state.end_input = v.clone();
             if let Ok(parsed) = parse_timecode(&v) {
                 let dur = state.duration_secs();
-                if dur > 0.0 {
-                    state.end_secs = parsed.clamp(0.0, dur);
+                state.end_secs = if dur > 0.0 {
+                    parsed.clamp(0.0, dur)
                 } else {
-                    state.end_secs = parsed.max(0.0);
-                }
+                    parsed.max(0.0)
+                };
             }
         }
         Message::NudgeStart(delta) => {
@@ -372,11 +466,48 @@ fn update(state: &mut ClipCut, message: Message) -> Task<Message> {
             }
             state.sync_time_inputs();
         }
+        Message::RequestPreview(target) => {
+            if state.media.is_none() {
+                return Task::none();
+            }
+            let secs = match target {
+                PreviewTarget::Start => state.start_secs,
+                PreviewTarget::Middle => (state.start_secs + state.end_secs) * 0.5,
+                PreviewTarget::End => (state.end_secs - 0.1).max(state.start_secs),
+                PreviewTarget::Refresh => state.preview_time_secs.unwrap_or(state.start_secs),
+            };
+            return state.request_preview_at(secs);
+        }
+        Message::PreviewLoaded(seq, secs, result) => {
+            if seq != state.preview_seq {
+                return Task::none();
+            }
+            state.preview_loading = false;
+            state.preview_time_secs = Some(secs);
+            match result {
+                Ok(bytes) => {
+                    state.preview_handle = Some(image::Handle::from_bytes(bytes));
+                    state.preview_error = None;
+                    return state.trigger_flash("✓ Fotograma actualizado");
+                }
+                Err(e) => {
+                    state.preview_error = Some(e);
+                }
+            }
+        }
         Message::CustomMbChanged(v) => state.custom_mb_input = v,
         Message::ModeSelected(m) => state.mode = m,
+        Message::CropSelected(c) => state.crop = c,
+        Message::SpeedSelected(s) => state.speed = s,
+        Message::VolumeSelected(v) => state.volume = v,
         Message::EncoderSelected(e) => state.selected_encoder = e,
         Message::MuteAudioToggled(v) => state.mute_audio = v,
         Message::Cap30FpsToggled(v) => state.cap_30fps = v,
+        Message::ClearFlash(seq) => {
+            if seq == state.flash_seq {
+                state.flash_msg = None;
+            }
+        }
         Message::RunExport => {
             let Some(media) = state.media.clone() else {
                 state.set_error("Primero selecciona o arrastra un archivo de video.");
@@ -404,9 +535,19 @@ fn update(state: &mut ClipCut, message: Message) -> Task<Message> {
             state.end_secs = end;
             let clip_duration = end - start;
             let options = state.export_options();
+            let effective_duration = if state.mode.supports_reencode_transforms() {
+                options.speed.effective_duration(clip_duration)
+            } else {
+                clip_duration
+            };
 
             let plan = if let Some(mb) = state.target_mb() {
-                match calculate_bitrate_plan(clip_duration, mb, media.height, options.mute_audio) {
+                match calculate_bitrate_plan(
+                    effective_duration,
+                    mb,
+                    media.height,
+                    options.mute_audio,
+                ) {
                     Ok(p) => Some(p),
                     Err(e) => {
                         state.set_error(e);
@@ -437,12 +578,13 @@ fn update(state: &mut ClipCut, message: Message) -> Task<Message> {
             state.progress = 0.0;
             state.last_output = None;
             state.last_output_size_mb = None;
+            state.flash_msg = None;
             if let Ok(mut p) = state.shared_progress.lock() {
                 *p = 0.0;
             }
             let shared_progress = state.shared_progress.clone();
             state.set_status(format!(
-                "Exportando {} con {}...",
+                "Exportando {} ({})...",
                 out_path.file_name().unwrap_or_default().to_string_lossy(),
                 if state.mode == ExportMode::LosslessTrim {
                     "copia directa".to_string()
@@ -452,7 +594,9 @@ fn update(state: &mut ClipCut, message: Message) -> Task<Message> {
             ));
 
             return Task::perform(
-                async move { run_ffmpeg_job(args, clip_duration, out_path, shared_progress).await },
+                async move {
+                    run_ffmpeg_job(args, effective_duration, out_path, shared_progress).await
+                },
                 Message::ExportFinished,
             );
         }
@@ -476,6 +620,7 @@ fn update(state: &mut ClipCut, message: Message) -> Task<Message> {
                         size_mb
                     ));
                     state.last_output = Some(path);
+                    return state.trigger_flash("✓ Listo");
                 }
                 Err(e) => {
                     state.progress = 0.0;
@@ -505,7 +650,7 @@ fn update(state: &mut ClipCut, message: Message) -> Task<Message> {
 
 async fn run_ffmpeg_job(
     args: Vec<String>,
-    clip_duration: f64,
+    expected_duration: f64,
     out_path: PathBuf,
     shared_progress: Arc<Mutex<f32>>,
 ) -> Result<PathBuf, String> {
@@ -523,7 +668,7 @@ async fn run_ffmpeg_job(
     if let Some(stdout) = child.stdout.take() {
         let mut lines = BufReader::new(stdout).lines();
         while let Ok(Some(line)) = lines.next_line().await {
-            if let Some(p) = parse_progress_line(&line, clip_duration) {
+            if let Some(p) = parse_progress_line(&line, expected_duration) {
                 if let Ok(mut guard) = shared_progress.lock() {
                     *guard = p;
                 }
@@ -549,16 +694,27 @@ async fn run_ffmpeg_job(
     }
 }
 
-fn preset_accent(mode: ExportMode) -> Color {
-    match mode {
-        ExportMode::LosslessTrim => theme::CYAN,
-        ExportMode::Discord10Mb => theme::DISCORD,
-        ExportMode::WhatsApp25Mb => theme::WHATSAPP,
-        ExportMode::CustomMb => theme::AMBER,
-        ExportMode::AudioMp3 => theme::ROSE,
-        ExportMode::AudioOpus => theme::MAGENTA,
-        ExportMode::Gif => theme::VIOLET,
-    }
+// ── UI Helpers ───────────────────────────────────────────────────────────────
+
+fn badge_neutral<'a>(label: impl Into<String>) -> Element<'a, Message> {
+    container(text(label.into()).size(10).color(theme::TEXT_SECONDARY))
+        .padding([3, 8])
+        .style(theme::badge_neutral_style)
+        .into()
+}
+
+fn badge_accent<'a>(label: impl Into<String>, accent: Color) -> Element<'a, Message> {
+    container(text(label.into()).size(10).color(accent))
+        .padding([3, 8])
+        .style(theme::badge_accent_style(accent))
+        .into()
+}
+
+fn badge_inverted<'a>(label: impl Into<String>) -> Element<'a, Message> {
+    container(text(label.into()).size(10).color(theme::CTA_TEXT))
+        .padding([2, 7])
+        .style(theme::badge_inverted_style)
+        .into()
 }
 
 fn preset_short_tag(mode: ExportMode) -> &'static str {
@@ -573,181 +729,244 @@ fn preset_short_tag(mode: ExportMode) -> &'static str {
     }
 }
 
-fn badge<'a>(label: impl Into<String>, accent: Color) -> Element<'a, Message> {
-    container(text(label.into()).size(10))
-        .padding([3, 9])
-        .style(theme::badge_style(accent))
-        .into()
-}
-
 fn preset_button(state: &ClipCut, mode: ExportMode) -> Element<'_, Message> {
-    let accent = preset_accent(mode);
     let selected = state.mode == mode;
-    let title_color = if selected {
-        Color::WHITE
+    let is_whatsapp = mode == ExportMode::WhatsApp25Mb;
+    let tag: Element<'_, Message> = if is_whatsapp && selected {
+        badge_accent(preset_short_tag(mode), theme::SUCCESS)
+    } else if selected {
+        badge_inverted(preset_short_tag(mode))
+    } else if is_whatsapp {
+        badge_accent(preset_short_tag(mode), theme::SUCCESS)
     } else {
-        theme::TEXT_PRIMARY
-    };
-    let sub_color = if selected {
-        theme::TEXT_SECONDARY
-    } else {
-        theme::TEXT_MUTED
+        badge_neutral(preset_short_tag(mode))
     };
 
     let mut card_col = column![
         row![
-            text(mode.label()).size(12).color(title_color),
+            text(mode.label()).size(12).color(if selected {
+                Color::WHITE
+            } else {
+                theme::TEXT_PRIMARY
+            }),
             Space::with_width(Length::Fill),
-            badge(preset_short_tag(mode), accent),
+            tag,
         ]
         .align_y(Alignment::Center)
         .spacing(6),
-        text(mode.subtitle()).size(10).color(sub_color),
+        text(mode.subtitle()).size(10).color(if selected {
+            theme::TEXT_SECONDARY
+        } else {
+            theme::TEXT_DIM
+        }),
     ]
-    .spacing(4);
+    .spacing(3);
 
     if mode == ExportMode::CustomMb && selected {
         card_col = card_col.push(
             row![
-                text("Límite:").size(10).color(theme::AMBER),
+                text("Límite:").size(10).color(theme::TEXT_SECONDARY),
                 text_input("15", &state.custom_mb_input)
                     .on_input(Message::CustomMbChanged)
                     .style(theme::text_input_style)
-                    .padding([3, 8])
+                    .padding([3, 7])
                     .size(11)
-                    .width(Length::Fixed(64.0)),
+                    .width(Length::Fixed(58.0)),
                 text("MB").size(10).color(theme::TEXT_MUTED),
             ]
-            .spacing(6)
+            .spacing(5)
             .align_y(Alignment::Center),
         );
     }
 
     button(card_col)
         .width(Length::Fill)
-        .padding([9, 11])
-        .style(theme::preset_card_button(accent, selected))
+        .padding([8, 10])
+        .style(theme::preset_card_button(selected, is_whatsapp))
         .on_press(Message::ModeSelected(mode))
         .into()
 }
 
+// ── Header ───────────────────────────────────────────────────────────────────
+
 fn view_header(state: &ClipCut) -> Element<'_, Message> {
-    let logo = container(text("CC").size(16).color(Color::WHITE))
-        .center_x(Length::Fixed(40.0))
-        .center_y(Length::Fixed(40.0))
+    // Tamaño fijo (nunca center_y(Length::Fill) dentro de un scrollable).
+    let logo = container(text("CC").size(15).color(theme::CTA_TEXT))
+        .center_x(Length::Fixed(38.0))
+        .center_y(Length::Fixed(38.0))
         .style(theme::brand_icon_style);
 
     let enc_badge = if state.selected_encoder.is_hardware() {
-        badge(
-            format!("{} ACTIVO", state.selected_encoder.short_badge()),
-            theme::EMERALD,
-        )
+        badge_inverted(state.selected_encoder.short_badge())
     } else {
-        badge(state.selected_encoder.short_badge(), theme::TEXT_MUTED)
+        badge_neutral(state.selected_encoder.short_badge())
     };
 
-    row![
+    let mut header = row![
         logo,
         column![
             row![
-                text("ClipCut").size(22).color(theme::TEXT_PRIMARY),
-                badge("STUDIO v0.2", theme::VIOLET_LIGHT),
+                text("ClipCut").size(20).color(theme::TEXT_PRIMARY),
+                badge_inverted("v0.3"),
             ]
             .spacing(8)
             .align_y(Alignment::Center),
-            text("Recorte sin pérdida y compresión inteligente")
+            text("Recorte instantáneo y compresión monocromática")
                 .size(11)
                 .color(theme::TEXT_MUTED),
         ]
         .spacing(1),
         Space::with_width(Length::Fill),
-        enc_badge,
-        button(text("Seleccionar video").size(12))
-            .style(theme::secondary_button)
-            .padding([8, 15])
-            .on_press(Message::PickFile),
     ]
     .spacing(12)
-    .align_y(Alignment::Center)
-    .into()
+    .align_y(Alignment::Center);
+
+    if let Some(flash) = &state.flash_msg {
+        header = header.push(badge_accent(flash.clone(), theme::SUCCESS));
+    }
+
+    header = header.push(enc_badge).push(
+        button(text("Seleccionar video").size(12))
+            .style(theme::secondary_button)
+            .padding([8, 14])
+            .on_press(Message::PickFile),
+    );
+
+    header.into()
 }
 
-fn view_dropzone(state: &ClipCut) -> Element<'_, Message> {
-    let inner: Element<'_, Message> = if state.is_drag_hovered {
-        column![
-            text("Suelta tu video aquí").size(17).color(theme::CYAN),
-            text("Se cargará al instante en la línea de tiempo")
-                .size(11)
-                .color(theme::TEXT_SECONDARY),
-        ]
-        .align_x(Alignment::Center)
-        .spacing(4)
-        .padding([18, 20])
+// ── Left Column: Preview Stage + Timeline ────────────────────────────────────
+
+fn view_preview_stage(state: &ClipCut) -> Element<'_, Message> {
+    let stage_content: Element<'_, Message> = if state.is_drag_hovered {
+        container(
+            column![
+                text("Suelta tu video aquí").size(18).color(theme::CTA_BG),
+                text("Se cargará con vista previa del fotograma al instante")
+                    .size(11)
+                    .color(theme::TEXT_MUTED),
+            ]
+            .spacing(6)
+            .align_x(Alignment::Center),
+        )
+        .width(Length::Fill)
+        .height(Length::Fixed(315.0))
+        .center_x(Length::Fill)
+        .center_y(Length::Fixed(315.0))
+        .style(theme::stage_style(true))
         .into()
     } else if let Some(m) = &state.media {
+        let preview_body: Element<'_, Message> = if let Some(handle) = &state.preview_handle {
+            image(handle.clone())
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .content_fit(ContentFit::Contain)
+                .into()
+        } else if state.preview_loading {
+            text("Extrayendo fotograma...")
+                .size(12)
+                .color(theme::TEXT_MUTED)
+                .into()
+        } else if let Some(err) = &state.preview_error {
+            text(format!("Vista previa no disponible: {}", err))
+                .size(11)
+                .color(theme::ERROR)
+                .into()
+        } else {
+            text("Sin fotograma cargado")
+                .size(12)
+                .color(theme::TEXT_DIM)
+                .into()
+        };
+
+        let monitor = container(preview_body)
+            .width(Length::Fill)
+            .height(Length::Fixed(315.0))
+            .center_x(Length::Fill)
+            .center_y(Length::Fixed(315.0))
+            .style(theme::stage_style(false));
+
         let size_mb = m.size_bytes as f64 / (1024.0 * 1024.0);
         let file_name = Path::new(&m.path)
             .file_name()
             .and_then(|s| s.to_str())
             .unwrap_or(&m.path);
-        let audio_lbl = if m.audio_codec.is_empty() {
-            "Sin audio".to_string()
-        } else {
-            m.audio_codec.to_uppercase()
-        };
+        let frame_label = state
+            .preview_time_secs
+            .map(|t| format!("Frame {}", format_timecode_short(t)))
+            .unwrap_or_else(|| "Frame --:--".to_string());
 
-        row![
-            column![
-                row![
-                    text(file_name).size(14).color(theme::TEXT_PRIMARY),
-                    badge(format!("{:.1} MB", size_mb), theme::CYAN),
-                ]
-                .spacing(8)
-                .align_y(Alignment::Center),
-                row![
-                    badge(format_timecode(m.duration_secs), theme::VIOLET_LIGHT),
-                    badge(format!("{}×{}", m.width, m.height), theme::TEXT_SECONDARY),
-                    badge(m.video_codec.to_uppercase(), theme::MAGENTA),
-                    badge(audio_lbl, theme::TEXT_MUTED),
-                    badge(format!("{} kbps", m.bitrate_kbps), theme::AMBER),
-                ]
-                .spacing(6)
-                .align_y(Alignment::Center),
-            ]
-            .spacing(7)
-            .width(Length::Fill),
-            button(text("Cambiar").size(11))
+        let meta_row = row![
+            text(file_name).size(12).color(theme::TEXT_PRIMARY),
+            Space::with_width(Length::Fill),
+            badge_neutral(format!("{}×{}", m.width, m.height)),
+            badge_neutral(m.video_codec.to_uppercase()),
+            badge_neutral(format!("{:.1} MB", size_mb)),
+            badge_neutral(format_timecode(m.duration_secs)),
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center);
+
+        let mut controls = row![
+            badge_neutral(frame_label),
+            Space::with_width(Length::Fill),
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center);
+
+        for (label, target) in [
+            ("Ver Inicio", PreviewTarget::Start),
+            ("Ver Mitad", PreviewTarget::Middle),
+            ("Ver Fin", PreviewTarget::End),
+            ("Actualizar", PreviewTarget::Refresh),
+        ] {
+            let mut b = button(text(label).size(10))
+                .padding([5, 9])
+                .style(theme::chip_button(false));
+            if !state.preview_loading {
+                b = b.on_press(Message::RequestPreview(target));
+            }
+            controls = controls.push(b);
+        }
+
+        controls = controls.push(
+            button(text("Cambiar video").size(10))
+                .padding([5, 10])
                 .style(theme::secondary_button)
-                .padding([6, 12])
                 .on_press(Message::PickFile),
-        ]
-        .spacing(12)
-        .padding([12, 16])
-        .align_y(Alignment::Center)
-        .into()
+        );
+
+        container(column![monitor, meta_row, controls].spacing(8).padding(12))
+            .width(Length::Fill)
+            .style(theme::card_style)
+            .into()
     } else {
-        column![
-            text("Arrastra un video aquí o haz clic en Seleccionar video")
-                .size(14)
-                .color(theme::TEXT_PRIMARY),
-            text("MP4 · MKV · MOV · AVI · WebM · FLV — Detección automática de resolución y codec")
-                .size(11)
-                .color(theme::TEXT_MUTED),
-        ]
-        .align_x(Alignment::Center)
-        .spacing(4)
-        .padding([18, 20])
+        container(
+            column![
+                text("Arrastra un video aquí")
+                    .size(17)
+                    .color(theme::TEXT_PRIMARY),
+                text("MP4 · MKV · MOV · AVI · WebM · FLV")
+                    .size(11)
+                    .color(theme::TEXT_DIM),
+                Space::with_height(Length::Fixed(6.0)),
+                button(text("Seleccionar archivo").size(12))
+                    .style(theme::primary_cta_button)
+                    .padding([8, 16])
+                    .on_press(Message::PickFile),
+            ]
+            .spacing(6)
+            .align_x(Alignment::Center),
+        )
+        .width(Length::Fill)
+        .height(Length::Fixed(315.0))
+        .center_x(Length::Fill)
+        .center_y(Length::Fixed(315.0))
+        .style(theme::stage_style(false))
         .into()
     };
 
-    container(inner)
-        .width(Length::Fill)
-        .center_x(Length::Fill)
-        .style(theme::dropzone_style(
-            state.is_drag_hovered,
-            state.media.is_some(),
-        ))
-        .into()
+    stage_content
 }
 
 fn view_timeline_card(state: &ClipCut) -> Element<'_, Message> {
@@ -755,14 +974,17 @@ fn view_timeline_card(state: &ClipCut) -> Element<'_, Message> {
     let dur = state.duration_secs().max(0.2);
 
     let full_active = has_media && state.start_secs < 0.3 && (dur - state.end_secs).abs() < 0.3;
-    let first30_active = has_media && state.start_secs < 0.3 && (state.end_secs - dur.min(30.0)).abs() < 0.3;
-    let last30_active = has_media && (state.end_secs - dur).abs() < 0.3 && (state.start_secs - (dur - 30.0).max(0.0)).abs() < 0.3;
+    let first30_active =
+        has_media && state.start_secs < 0.3 && (state.end_secs - dur.min(30.0)).abs() < 0.3;
+    let last30_active = has_media
+        && (state.end_secs - dur).abs() < 0.3
+        && (state.start_secs - (dur - 30.0).max(0.0)).abs() < 0.3;
 
     let mut chips = row![
-        text("LÍNEA DE TIEMPO").size(10).color(theme::TEXT_SECONDARY),
+        text("LÍNEA DE TIEMPO").size(10).color(theme::TEXT_MUTED),
         Space::with_width(Length::Fill),
     ]
-    .spacing(6)
+    .spacing(5)
     .align_y(Alignment::Center);
 
     for (label, preset, active) in [
@@ -772,7 +994,7 @@ fn view_timeline_card(state: &ClipCut) -> Element<'_, Message> {
         ("Mitad", QuickTrim::MiddleHalf, false),
     ] {
         let mut b = button(text(label).size(10))
-            .padding([4, 9])
+            .padding([4, 8])
             .style(theme::chip_button(active));
         if has_media {
             b = b.on_press(Message::ApplyQuickTrim(preset));
@@ -780,62 +1002,64 @@ fn view_timeline_card(state: &ClipCut) -> Element<'_, Message> {
         chips = chips.push(b);
     }
 
-    let canvas_widget =
-        Timeline::new(state.duration_secs(), state.start_secs, state.end_secs, Message::TimelineChanged)
-            .view();
+    let canvas_widget = Timeline::new(
+        state.duration_secs(),
+        state.start_secs,
+        state.end_secs,
+        Message::TimelineChanged,
+    )
+    .view();
 
-    let start_nudge_minus = {
-        let mut b = button(text("-1s").size(10))
-            .padding([5, 7])
+    let nudge_btn = |label: &'static str, msg: Message| {
+        let mut b = button(text(label).size(10))
+            .padding([4, 7])
             .style(theme::chip_button(false));
         if has_media {
-            b = b.on_press(Message::NudgeStart(-1.0));
+            b = b.on_press(msg);
         }
         b
     };
-    let start_nudge_plus = {
-        let mut b = button(text("+1s").size(10))
-            .padding([5, 7])
-            .style(theme::chip_button(false));
-        if has_media {
-            b = b.on_press(Message::NudgeStart(1.0));
-        }
-        b
-    };
-    let end_nudge_minus = {
-        let mut b = button(text("-1s").size(10))
-            .padding([5, 7])
-            .style(theme::chip_button(false));
-        if has_media {
-            b = b.on_press(Message::NudgeEnd(-1.0));
-        }
-        b
-    };
-    let end_nudge_plus = {
-        let mut b = button(text("+1s").size(10))
-            .padding([5, 7])
-            .style(theme::chip_button(false));
-        if has_media {
-            b = b.on_press(Message::NudgeEnd(1.0));
-        }
-        b
+
+    let dur_box_col = if state.mode.supports_reencode_transforms()
+        && state.speed != SpeedPreset::Normal1x
+    {
+        column![
+            text("SALIDA").size(9).color(theme::TEXT_DIM),
+            text(format_timecode_short(state.effective_duration()))
+                .size(13)
+                .color(theme::TEXT_PRIMARY),
+            text(format!("de {}", format_timecode_short(state.clip_duration())))
+                .size(9)
+                .color(theme::TEXT_DIM),
+        ]
+        .align_x(Alignment::Center)
+        .spacing(1)
+    } else {
+        column![
+            text("DURACIÓN").size(9).color(theme::TEXT_DIM),
+            text(format_timecode_short(state.clip_duration()))
+                .size(14)
+                .color(theme::TEXT_PRIMARY),
+        ]
+        .align_x(Alignment::Center)
+        .spacing(1)
     };
 
     let controls_row = row![
         column![
             row![
-                text("Inicio").size(11).color(theme::MAGENTA),
+                text("Inicio").size(11).color(theme::TEXT_SECONDARY),
                 Space::with_width(Length::Fill),
-                start_nudge_minus,
+                nudge_btn("-1s", Message::NudgeStart(-1.0)),
                 text_input("00:00:00", &state.start_input)
                     .on_input(Message::StartChanged)
                     .style(theme::text_input_style)
-                    .padding([4, 8])
+                    .padding([4, 7])
                     .size(11)
-                    .width(Length::Fixed(82.0)),
-                start_nudge_plus,
+                    .width(Length::Fixed(78.0)),
+                nudge_btn("+1s", Message::NudgeStart(1.0)),
             ]
-            .spacing(5)
+            .spacing(4)
             .align_y(Alignment::Center),
             slider(
                 0.0..=dur,
@@ -843,36 +1067,27 @@ fn view_timeline_card(state: &ClipCut) -> Element<'_, Message> {
                 Message::StartSliderChanged
             )
             .step(0.1)
-            .style(theme::slider_style(theme::MAGENTA)),
+            .style(theme::slider_style),
         ]
         .spacing(5)
         .width(Length::Fill),
-        container(
-            column![
-                text("DURACIÓN").size(9).color(theme::TEXT_DIM),
-                text(format_timecode_short(state.clip_duration()))
-                    .size(14)
-                    .color(theme::CYAN),
-            ]
-            .align_x(Alignment::Center)
-            .spacing(1),
-        )
-        .padding([6, 12])
-        .style(theme::inner_box_style),
+        container(dur_box_col)
+            .padding([6, 12])
+            .style(theme::inner_box_style),
         column![
             row![
-                text("Fin").size(11).color(theme::CYAN),
+                text("Fin").size(11).color(theme::TEXT_SECONDARY),
                 Space::with_width(Length::Fill),
-                end_nudge_minus,
+                nudge_btn("-1s", Message::NudgeEnd(-1.0)),
                 text_input("00:00:30", &state.end_input)
                     .on_input(Message::EndChanged)
                     .style(theme::text_input_style)
-                    .padding([4, 8])
+                    .padding([4, 7])
                     .size(11)
-                    .width(Length::Fixed(82.0)),
-                end_nudge_plus,
+                    .width(Length::Fixed(78.0)),
+                nudge_btn("+1s", Message::NudgeEnd(1.0)),
             ]
-            .spacing(5)
+            .spacing(4)
             .align_y(Alignment::Center),
             slider(
                 0.0..=dur,
@@ -880,280 +1095,346 @@ fn view_timeline_card(state: &ClipCut) -> Element<'_, Message> {
                 Message::EndSliderChanged
             )
             .step(0.1)
-            .style(theme::slider_style(theme::CYAN)),
+            .style(theme::slider_style),
         ]
         .spacing(5)
         .width(Length::Fill),
     ]
-    .spacing(14)
+    .spacing(12)
     .align_y(Alignment::Center);
 
     container(
         column![chips, canvas_widget, controls_row]
             .spacing(6)
-            .padding([12, 16]),
+            .padding([12, 14]),
     )
     .width(Length::Fill)
     .style(theme::card_style)
     .into()
 }
 
+// ── Right Column: Presets, Pro Transforms, Budget & Encoder ──────────────────
+
 fn view_presets_card(state: &ClipCut) -> Element<'_, Message> {
-    let row_video = row![
-        preset_button(state, ExportMode::LosslessTrim),
-        preset_button(state, ExportMode::Discord10Mb),
-        preset_button(state, ExportMode::WhatsApp25Mb),
-        preset_button(state, ExportMode::CustomMb),
-    ]
-    .spacing(9);
-
-    let row_other = row![
-        preset_button(state, ExportMode::AudioMp3),
-        preset_button(state, ExportMode::AudioOpus),
-        preset_button(state, ExportMode::Gif),
-    ]
-    .spacing(9);
-
-    container(
-        column![
-            text("MODO DE EXPORTACIÓN")
-                .size(10)
-                .color(theme::TEXT_SECONDARY),
-            row_video,
-            row_other,
+    let grid = column![
+        text("PRESET DE EXPORTACIÓN")
+            .size(10)
+            .color(theme::TEXT_MUTED),
+        row![
+            preset_button(state, ExportMode::LosslessTrim),
+            preset_button(state, ExportMode::Discord10Mb),
         ]
-        .spacing(8)
-        .padding([12, 16]),
-    )
-    .width(Length::Fill)
-    .style(theme::card_style)
-    .into()
+        .spacing(8),
+        row![
+            preset_button(state, ExportMode::WhatsApp25Mb),
+            preset_button(state, ExportMode::CustomMb),
+        ]
+        .spacing(8),
+        row![
+            preset_button(state, ExportMode::AudioMp3),
+            preset_button(state, ExportMode::AudioOpus),
+        ]
+        .spacing(8),
+        row![
+            preset_button(state, ExportMode::Gif),
+            Space::with_width(Length::Fill),
+        ]
+        .spacing(8),
+    ]
+    .spacing(7)
+    .padding(12);
+
+    container(grid)
+        .width(Length::Fill)
+        .style(theme::card_style)
+        .into()
+}
+
+fn view_transforms_card(state: &ClipCut) -> Element<'_, Message> {
+    let reencode_ok = state.mode.supports_reencode_transforms();
+    let is_audio_only = state.mode.is_audio_only();
+
+    let mut crop_row = row![
+        text("Formato")
+            .size(11)
+            .color(theme::TEXT_SECONDARY)
+            .width(Length::Fixed(64.0)),
+    ]
+    .spacing(5)
+    .align_y(Alignment::Center);
+    for c in AspectCrop::all() {
+        let mut b = button(text(c.label()).size(10))
+            .padding([4, 9])
+            .style(theme::chip_button(state.crop == *c && reencode_ok && !is_audio_only));
+        if reencode_ok && !is_audio_only {
+            b = b.on_press(Message::CropSelected(*c));
+        }
+        crop_row = crop_row.push(b);
+    }
+
+    let mut speed_row = row![
+        text("Velocidad")
+            .size(11)
+            .color(theme::TEXT_SECONDARY)
+            .width(Length::Fixed(64.0)),
+    ]
+    .spacing(5)
+    .align_y(Alignment::Center);
+    for s in SpeedPreset::all() {
+        let mut b = button(text(s.label()).size(10))
+            .padding([4, 9])
+            .style(theme::chip_button(state.speed == *s && reencode_ok));
+        if reencode_ok {
+            b = b.on_press(Message::SpeedSelected(*s));
+        }
+        speed_row = speed_row.push(b);
+    }
+
+    let mut vol_row = row![
+        text("Volumen")
+            .size(11)
+            .color(theme::TEXT_SECONDARY)
+            .width(Length::Fixed(64.0)),
+    ]
+    .spacing(5)
+    .align_y(Alignment::Center);
+    let vol_enabled = reencode_ok && !state.mute_audio && state.mode != ExportMode::Gif;
+    for v in VolumeLevel::all() {
+        let mut b = button(text(v.label()).size(10))
+            .padding([4, 9])
+            .style(theme::chip_button(state.volume == *v && vol_enabled));
+        if vol_enabled {
+            b = b.on_press(Message::VolumeSelected(*v));
+        }
+        vol_row = vol_row.push(b);
+    }
+
+    let checks_row = row![
+        checkbox("Quitar audio (+calidad)", state.mute_audio)
+            .on_toggle(Message::MuteAudioToggled)
+            .size(15)
+            .text_size(11)
+            .style(theme::checkbox_style),
+        Space::with_width(Length::Fixed(10.0)),
+        checkbox("Limitar 30 FPS", state.cap_30fps)
+            .on_toggle(Message::Cap30FpsToggled)
+            .size(15)
+            .text_size(11)
+            .style(theme::checkbox_style),
+    ]
+    .align_y(Alignment::Center);
+
+    let mut col = column![
+        text("TRANSFORMACIÓN Y AUDIO PRO")
+            .size(10)
+            .color(theme::TEXT_MUTED),
+        crop_row,
+        speed_row,
+        vol_row,
+        checks_row,
+    ]
+    .spacing(8)
+    .padding(12);
+
+    if !reencode_ok {
+        col = col.push(
+            container(
+                text("Sin pérdida (-c copy): formato, velocidad y volumen solo aplican en modos recodificados.")
+                    .size(10)
+                    .color(theme::TEXT_SECONDARY),
+            )
+            .padding([6, 9])
+            .width(Length::Fill)
+            .style(theme::notice_box_style),
+        );
+    } else if is_audio_only {
+        col = col.push(
+            container(
+                text("Modo solo audio: formato y 30 FPS se omiten; velocidad y volumen sí se aplican.")
+                    .size(10)
+                    .color(theme::TEXT_SECONDARY),
+            )
+            .padding([6, 9])
+            .width(Length::Fill)
+            .style(theme::notice_box_style),
+        );
+    }
+
+    container(col)
+        .width(Length::Fill)
+        .style(theme::card_style)
+        .into()
 }
 
 fn view_budget_card(state: &ClipCut) -> Element<'_, Message> {
     let is_compressed = state.mode.is_compressed();
     let enc_badge = if state.selected_encoder.is_hardware() {
-        badge("GPU ACTIVO", theme::EMERALD)
+        badge_inverted(state.selected_encoder.short_badge())
     } else {
-        badge("CPU", theme::TEXT_MUTED)
+        badge_neutral(state.selected_encoder.short_badge())
     };
 
-    let encoder_section = column![
+    let mut col = column![
         row![
-            text("CODIFICADOR DE VIDEO")
+            text("PRESUPUESTO Y ENCODER")
                 .size(10)
-                .color(theme::TEXT_SECONDARY),
+                .color(theme::TEXT_MUTED),
             Space::with_width(Length::Fill),
             enc_badge,
         ]
         .align_y(Alignment::Center),
-        pick_list(
-            state.encoders.as_slice(),
-            Some(state.selected_encoder),
-            Message::EncoderSelected
-        )
-        .width(Length::Fill)
-        .padding([7, 10])
-        .text_size(12)
-        .style(theme::pick_list_style)
-        .menu_style(theme::pick_list_menu_style),
-        row![
-            checkbox("Quitar audio (+calidad video)", state.mute_audio)
-                .on_toggle(Message::MuteAudioToggled)
-                .size(16)
-                .text_size(11)
-                .style(theme::checkbox_style),
-            Space::with_width(Length::Fixed(10.0)),
-            checkbox("Limitar a 30 FPS", state.cap_30fps)
-                .on_toggle(Message::Cap30FpsToggled)
-                .size(16)
-                .text_size(11)
-                .style(theme::checkbox_style),
-        ]
-        .spacing(6)
-        .align_y(Alignment::Center),
     ]
     .spacing(8)
-    .width(Length::FillPortion(10));
+    .padding(12);
 
-    let budget_section: Element<'_, Message> = if is_compressed {
+    if is_compressed {
         let orig_mb = state
             .media
             .as_ref()
             .map(|m| m.size_bytes as f64 / (1024.0 * 1024.0));
         let target_mb = state.target_mb();
-        let clip_dur = state.clip_duration();
+        let eff_dur = state.effective_duration();
         let source_h = state.media.as_ref().map(|m| m.height).unwrap_or(0);
-
         let plan_opt = target_mb
-            .and_then(|mb| calculate_bitrate_plan(clip_dur, mb, source_h, state.mute_audio).ok());
+            .and_then(|mb| calculate_bitrate_plan(eff_dur, mb, source_h, state.mute_audio).ok());
 
-        let header_row = match (orig_mb, target_mb) {
+        let header = match (orig_mb, target_mb) {
             (Some(orig), Some(tgt)) => row![
-                text(format!("Original {:.1} MB", orig))
+                text(format!("{:.1} MB", orig))
                     .size(12)
                     .color(theme::TEXT_MUTED),
-                text("→").size(12).color(theme::VIOLET_LIGHT),
-                text(format!("Objetivo {:.1} MB", tgt))
-                    .size(13)
-                    .color(theme::CYAN),
-            ]
-            .spacing(7)
-            .align_y(Alignment::Center),
-            (None, Some(tgt)) => row![
-                text("Objetivo:").size(12).color(theme::TEXT_MUTED),
-                text(format!("{:.1} MB", tgt)).size(13).color(theme::CYAN),
+                text("→").size(12).color(theme::TEXT_DIM),
+                text(format!("{:.1} MB objetivo", tgt))
+                    .size(12)
+                    .color(theme::TEXT_PRIMARY),
             ]
             .spacing(6)
             .align_y(Alignment::Center),
-            _ => row![text("Ingresa un límite válido en MB")
-                .size(12)
-                .color(theme::AMBER)],
+            (None, Some(tgt)) => row![
+                text(format!("Objetivo {:.1} MB", tgt))
+                    .size(12)
+                    .color(theme::TEXT_PRIMARY),
+            ],
+            _ => row![text("MB inválido").size(12).color(theme::ERROR)],
         };
 
-        let content_col = if let Some(plan) = plan_opt {
+        if let Some(plan) = plan_opt {
             let total = (plan.video_kbps + plan.audio_kbps).max(1);
             let video_parts = ((plan.video_kbps as f32 / total as f32) * 100.0)
                 .round()
                 .clamp(1.0, 100.0) as u16;
             let audio_parts = 100u16.saturating_sub(video_parts);
 
-            let mut split_bar = row![container(Space::with_height(Length::Fixed(10.0)))
+            let mut split_bar = row![container(Space::with_height(Length::Fixed(8.0)))
                 .width(Length::FillPortion(video_parts))
-                .style(theme::bitrate_video_gradient_style(audio_parts == 0))];
+                .style(theme::bitrate_video_bar_style(audio_parts == 0))];
             if audio_parts > 0 {
                 split_bar = split_bar.push(
-                    container(Space::with_height(Length::Fixed(10.0)))
+                    container(Space::with_height(Length::Fixed(8.0)))
                         .width(Length::FillPortion(audio_parts))
-                        .style(theme::bitrate_segment_style(theme::MAGENTA, 0.0, 5.0)),
+                        .style(theme::bitrate_audio_bar_style),
                 );
             }
 
-            let res_badge = if let Some(h) = plan.scale_height {
-                badge(format!("Reescalado automático {}p", h), theme::AMBER)
-            } else {
-                badge("Resolución original", theme::EMERALD)
+            let res_txt = match plan.scale_height {
+                Some(h) => format!("Escala {}p", h),
+                None => "Res. original".to_string(),
             };
 
-            let audio_text = if plan.muted || plan.audio_kbps == 0 {
-                "Audio: Silenciado (100% video)".to_string()
-            } else {
-                format!("Audio: {} kbps", plan.audio_kbps)
-            };
-
-            let fps_badge = if state.cap_30fps {
-                badge("30 FPS cap", theme::VIOLET_LIGHT)
-            } else {
-                badge("FPS original", theme::TEXT_MUTED)
-            };
-
-            column![
-                row![header_row, Space::with_width(Length::Fill), res_badge]
-                    .align_y(Alignment::Center),
-                split_bar,
-                row![
-                    text(format!("Video: {} kbps", plan.video_kbps))
-                        .size(11)
-                        .color(theme::CYAN),
-                    Space::with_width(Length::Fixed(8.0)),
-                    text(audio_text)
-                        .size(11)
-                        .color(if plan.muted {
-                            theme::EMERALD
-                        } else {
-                            theme::MAGENTA
-                        }),
-                    Space::with_width(Length::Fill),
-                    fps_badge,
-                ]
-                .align_y(Alignment::Center),
-            ]
-            .spacing(8)
-        } else {
-            column![
-                header_row,
-                text("Carga un video y define un recorte válido para calcular el reparto de video/audio kbps.")
+            let mut stats = row![
+                text(format!("Video {} kbps", plan.video_kbps))
                     .size(11)
-                    .color(theme::TEXT_MUTED),
+                    .color(theme::TEXT_PRIMARY),
+                text("·").size(11).color(theme::TEXT_DIM),
+                text(if plan.muted || plan.audio_kbps == 0 {
+                    "Sin audio".to_string()
+                } else {
+                    format!("Audio {} kbps", plan.audio_kbps)
+                })
+                .size(11)
+                .color(theme::TEXT_MUTED),
+                Space::with_width(Length::Fill),
+                badge_neutral(res_txt),
             ]
             .spacing(6)
-        };
+            .align_y(Alignment::Center);
 
-        container(content_col)
-            .padding([10, 12])
-            .width(Length::FillPortion(13))
-            .style(theme::inner_box_style)
-            .into()
+            if state.speed != SpeedPreset::Normal1x {
+                stats = stats.push(badge_neutral(state.speed.label()));
+            }
+
+            col = col.push(
+                container(column![header, split_bar, stats].spacing(7))
+                    .padding([9, 10])
+                    .width(Length::Fill)
+                    .style(theme::inner_box_style),
+            );
+        } else {
+            col = col.push(
+                container(
+                    column![
+                        header,
+                        text("Carga un video y define un tramo válido para calcular bitrate.")
+                            .size(11)
+                            .color(theme::TEXT_DIM),
+                    ]
+                    .spacing(4),
+                )
+                .padding([9, 10])
+                .width(Length::Fill)
+                .style(theme::inner_box_style),
+            );
+        }
     } else {
-        let (title, detail, accent) = match state.mode {
-            ExportMode::LosslessTrim => (
-                "Recorte instantáneo sin recodificar",
-                if state.mute_audio {
-                    "Copia de stream directa (-c copy) sin pista de audio (-an). Calidad 100% idéntica al original."
-                } else {
-                    "Copia de stream directa (-c copy). Calidad 100% original en segundos, usando -t exacto."
-                },
-                theme::CYAN,
-            ),
-            ExportMode::AudioMp3 => (
-                "Extracción de audio MP3",
-                "Exporta solo la pista de audio en MP3 (libmp3lame · 192 kbps) del tramo seleccionado.",
-                theme::ROSE,
-            ),
-            ExportMode::AudioOpus => (
-                "Extracción de audio Opus",
-                "Exporta solo la pista de audio en Opus (libopus · 96 kbps), ideal para Discord y voz.",
-                theme::MAGENTA,
-            ),
-            ExportMode::Gif => (
-                "Conversión a GIF HD optimizado",
-                "Genera paleta adaptativa Lanczos a 15 FPS y 640 px de ancho para máxima nitidez.",
-                theme::VIOLET_LIGHT,
-            ),
-            _ => ("", "", theme::VIOLET_LIGHT),
+        let info_text = match state.mode {
+            ExportMode::LosslessTrim => "Copia directa (-c copy) con duración exacta (-t). Instantáneo y sin pérdida.".to_string(),
+            ExportMode::AudioMp3 => "Extrae audio en MP3 (libmp3lame · 192 kbps).".to_string(),
+            ExportMode::AudioOpus => "Extrae audio en Opus (libopus · 96 kbps).".to_string(),
+            ExportMode::Gif => "Paleta Lanczos adaptativa a 15 FPS y 640 px de ancho.".to_string(),
+            _ => String::new(),
         };
+        col = col.push(
+            container(text(info_text).size(11).color(theme::TEXT_SECONDARY))
+                .padding([8, 10])
+                .width(Length::Fill)
+                .style(theme::inner_box_style),
+        );
+    }
 
-        container(
-            column![
-                row![
-                    badge(state.mode.label(), accent),
-                    text(title).size(12).color(theme::TEXT_PRIMARY),
-                ]
-                .spacing(8)
-                .align_y(Alignment::Center),
-                text(detail).size(11).color(theme::TEXT_MUTED),
-            ]
-            .spacing(7),
+    col = col.push(
+        pick_list(
+            state.encoders.as_slice(),
+            Some(state.selected_encoder),
+            Message::EncoderSelected,
         )
-        .padding([11, 13])
-        .width(Length::FillPortion(13))
-        .style(theme::inner_box_style)
-        .into()
-    };
+        .width(Length::Fill)
+        .padding([7, 10])
+        .text_size(12)
+        .style(theme::pick_list_style)
+        .menu_style(theme::pick_list_menu_style),
+    );
 
-    container(
-        row![budget_section, encoder_section]
-            .spacing(14)
-            .align_y(Alignment::Center)
-            .padding([12, 16]),
-    )
-    .width(Length::Fill)
-    .style(theme::card_style)
-    .into()
+    container(col)
+        .width(Length::Fill)
+        .style(theme::card_style)
+        .into()
 }
+
+// ── Bottom Export Dock ───────────────────────────────────────────────────────
 
 fn view_action_dock(state: &ClipCut) -> Element<'_, Message> {
     let pct = (state.progress.clamp(0.0, 1.0)) * 100.0;
+    let is_done = state.last_output.is_some() && !state.running && pct >= 99.9;
     let pct_label = if state.running {
         format!("{:.1}%", pct)
-    } else if state.last_output.is_some() && pct >= 99.9 {
+    } else if is_done {
         "100%".to_string()
     } else {
         "0%".to_string()
     };
 
     let cta_label = if state.running {
-        format!("EXPORTANDO... {:.0}%", pct)
+        format!("EXPORTANDO {:.0}%", pct)
     } else {
         "EXPORTAR CLIP".to_string()
     };
@@ -1161,88 +1442,85 @@ fn view_action_dock(state: &ClipCut) -> Element<'_, Message> {
     let can_export = !state.running && state.ffmpeg_ok && state.media.is_some();
     let mut export_btn = button(
         text(cta_label)
-            .size(13)
+            .size(12)
             .color(if can_export {
-                Color::WHITE
+                theme::CTA_TEXT
             } else {
-                theme::TEXT_MUTED
+                theme::TEXT_DIM
             }),
     )
     .style(theme::primary_cta_button)
-    .padding([12, 26]);
+    .padding([10, 22]);
     if can_export {
         export_btn = export_btn.on_press(Message::RunExport);
     }
 
     let status_color = if state.status_is_error {
-        theme::ROSE
-    } else if state.last_output.is_some() && !state.running {
-        theme::EMERALD
+        theme::ERROR
+    } else if is_done {
+        theme::SUCCESS
     } else {
         theme::TEXT_SECONDARY
     };
 
-    let mut progress_col = column![
+    let progress_col = column![
         row![
             text(&state.status).size(11).color(status_color),
             Space::with_width(Length::Fill),
-            text(pct_label).size(11).color(theme::CYAN),
+            text(pct_label).size(11).color(if is_done {
+                theme::SUCCESS
+            } else {
+                theme::TEXT_PRIMARY
+            }),
         ]
         .align_y(Alignment::Center),
         progress_bar(0.0..=1.0, state.progress.clamp(0.0, 1.0))
-            .height(9)
-            .style(theme::progress_bar_style),
+            .height(6)
+            .style(theme::progress_bar_style(is_done)),
     ]
     .spacing(5)
     .width(Length::Fill);
 
-    if let Some(size_mb) = state.last_output_size_mb {
-        if !state.running {
-            progress_col = progress_col.push(
-                text(format!("Archivo listo en disco · {:.2} MB", size_mb))
-                    .size(10)
-                    .color(theme::TEXT_MUTED),
-            );
-        }
-    }
-
     let mut dock_row = row![export_btn, progress_col]
-        .spacing(16)
+        .spacing(14)
         .align_y(Alignment::Center);
 
     if state.last_output.is_some() && !state.running {
-        dock_row = dock_row.push(
-            button(text("Abrir video").size(12))
-                .style(theme::accent_action_button(theme::EMERALD))
-                .padding([10, 14])
-                .on_press(Message::OpenVideo),
-        );
-        dock_row = dock_row.push(
-            button(text("Mostrar en carpeta").size(12))
-                .style(theme::secondary_button)
-                .padding([10, 14])
-                .on_press(Message::OpenOutputFolder),
-        );
+        dock_row = dock_row
+            .push(
+                button(text("Abrir video").size(11))
+                    .style(theme::success_button)
+                    .padding([8, 12])
+                    .on_press(Message::OpenVideo),
+            )
+            .push(
+                button(text("Mostrar en carpeta").size(11))
+                    .style(theme::secondary_button)
+                    .padding([8, 12])
+                    .on_press(Message::OpenOutputFolder),
+            );
     }
 
     container(dock_row)
-        .padding([13, 16])
+        .padding([11, 14])
         .width(Length::Fill)
         .style(theme::dock_style)
         .into()
 }
 
+// ── Root Layout (2 Columnas Responsivo, max_width 1360) ──────────────────────
+
 fn view(state: &ClipCut) -> Element<'_, Message> {
-    let mut content = column![view_header(state)].spacing(11).padding([16, 20]);
+    let mut inner = column![view_header(state)].spacing(12);
 
     if !state.ffmpeg_ok {
-        content = content.push(
+        inner = inner.push(
             container(
                 row![
                     column![
                         text("FFmpeg no está instalado o no está en PATH")
-                            .size(13)
-                            .color(theme::AMBER),
+                            .size(12)
+                            .color(theme::ERROR),
                         text("Instálalo desde PowerShell: winget install Gyan.FFmpeg")
                             .size(11)
                             .color(theme::TEXT_PRIMARY),
@@ -1251,7 +1529,7 @@ fn view(state: &ClipCut) -> Element<'_, Message> {
                     .width(Length::Fill),
                     button(text("Volver a comprobar").size(11))
                         .style(theme::secondary_button)
-                        .padding([7, 13])
+                        .padding([6, 12])
                         .on_press(Message::RecheckFfmpeg),
                 ]
                 .align_y(Alignment::Center)
@@ -1262,17 +1540,36 @@ fn view(state: &ClipCut) -> Element<'_, Message> {
         );
     }
 
-    content = content
-        .push(view_dropzone(state))
-        .push(view_timeline_card(state))
-        .push(view_presets_card(state))
-        .push(view_budget_card(state))
-        .push(view_action_dock(state));
+    let left_col = column![view_preview_stage(state), view_timeline_card(state)]
+        .spacing(12)
+        .width(Length::FillPortion(6));
 
-    let body = scrollable(content)
-        .style(theme::scrollable_style)
-        .width(Length::Fill)
-        .height(Length::Fill);
+    let right_col = column![
+        view_presets_card(state),
+        view_transforms_card(state),
+        view_budget_card(state),
+    ]
+    .spacing(12)
+    .width(Length::FillPortion(4));
+
+    let workspace = row![left_col, right_col]
+        .spacing(12)
+        .align_y(Alignment::Start);
+
+    inner = inner.push(workspace).push(view_action_dock(state));
+
+    let centered = container(inner.padding([16, 20]))
+        .max_width(1360.0)
+        .width(Length::Fill);
+
+    let body = scrollable(
+        container(centered)
+            .width(Length::Fill)
+            .center_x(Length::Fill),
+    )
+    .style(theme::scrollable_style)
+    .width(Length::Fill)
+    .height(Length::Fill);
 
     container(body)
         .width(Length::Fill)

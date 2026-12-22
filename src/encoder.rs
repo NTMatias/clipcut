@@ -38,9 +38,9 @@ impl VideoEncoder {
 
     pub fn short_badge(self) -> &'static str {
         match self {
-            VideoEncoder::Nvenc => "GPU NVENC",
-            VideoEncoder::Qsv => "GPU QSV",
-            VideoEncoder::Amf => "GPU AMF",
+            VideoEncoder::Nvenc => "NVIDIA NVENC",
+            VideoEncoder::Qsv => "Intel QSV",
+            VideoEncoder::Amf => "AMD AMF",
             VideoEncoder::X264 => "CPU x264",
         }
     }
@@ -77,7 +77,7 @@ impl ExportMode {
 
     pub fn label(self) -> &'static str {
         match self {
-            ExportMode::LosslessTrim => "Recorte sin pérdida",
+            ExportMode::LosslessTrim => "Sin pérdida",
             ExportMode::Discord10Mb => "Discord <10 MB",
             ExportMode::WhatsApp25Mb => "WhatsApp <25 MB",
             ExportMode::CustomMb => "Tamaño custom",
@@ -89,10 +89,10 @@ impl ExportMode {
 
     pub fn subtitle(self) -> &'static str {
         match self {
-            ExportMode::LosslessTrim => "Instantáneo · Sin pérdida",
+            ExportMode::LosslessTrim => "Copia directa · Instantáneo",
             ExportMode::Discord10Mb => "9.5 MB · Listo para chat",
             ExportMode::WhatsApp25Mb => "24 MB · Correo / WA",
-            ExportMode::CustomMb => "Elige el límite en MB",
+            ExportMode::CustomMb => "Límite exacto en MB",
             ExportMode::AudioMp3 => "Solo audio · 192 kbps",
             ExportMode::AudioOpus => "Solo audio · 96 kbps",
             ExportMode::Gif => "15 FPS · Paleta HD",
@@ -104,6 +104,14 @@ impl ExportMode {
             self,
             ExportMode::Discord10Mb | ExportMode::WhatsApp25Mb | ExportMode::CustomMb
         )
+    }
+
+    pub fn is_audio_only(self) -> bool {
+        matches!(self, ExportMode::AudioMp3 | ExportMode::AudioOpus)
+    }
+
+    pub fn supports_reencode_transforms(self) -> bool {
+        !matches!(self, ExportMode::LosslessTrim)
     }
 
     pub fn extension(self) -> &'static str {
@@ -132,9 +140,170 @@ impl std::fmt::Display for VideoEncoder {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum AspectCrop {
+    #[default]
+    Original,
+    Vertical9x16,
+    Square1x1,
+}
+
+impl AspectCrop {
+    pub fn all() -> &'static [AspectCrop] {
+        &[
+            AspectCrop::Original,
+            AspectCrop::Vertical9x16,
+            AspectCrop::Square1x1,
+        ]
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            AspectCrop::Original => "Original",
+            AspectCrop::Vertical9x16 => "9:16",
+            AspectCrop::Square1x1 => "1:1",
+        }
+    }
+
+    pub fn crop_filter(self) -> Option<&'static str> {
+        match self {
+            AspectCrop::Original => None,
+            AspectCrop::Vertical9x16 => Some("crop=ih*9/16:ih:(iw-ih*9/16)/2:0"),
+            AspectCrop::Square1x1 => {
+                Some("crop=min(iw\\,ih):min(iw\\,ih):(iw-min(iw\\,ih))/2:(ih-min(iw\\,ih))/2")
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SpeedPreset {
+    Half05x,
+    #[default]
+    Normal1x,
+    Fast15x,
+    Double2x,
+}
+
+impl SpeedPreset {
+    pub fn all() -> &'static [SpeedPreset] {
+        &[
+            SpeedPreset::Half05x,
+            SpeedPreset::Normal1x,
+            SpeedPreset::Fast15x,
+            SpeedPreset::Double2x,
+        ]
+    }
+
+    pub fn factor(self) -> f64 {
+        match self {
+            SpeedPreset::Half05x => 0.5,
+            SpeedPreset::Normal1x => 1.0,
+            SpeedPreset::Fast15x => 1.5,
+            SpeedPreset::Double2x => 2.0,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            SpeedPreset::Half05x => "0.5×",
+            SpeedPreset::Normal1x => "1×",
+            SpeedPreset::Fast15x => "1.5×",
+            SpeedPreset::Double2x => "2×",
+        }
+    }
+
+    pub fn video_filter(self) -> Option<String> {
+        if self == SpeedPreset::Normal1x {
+            None
+        } else {
+            Some(format!("setpts={:.4}*PTS", 1.0 / self.factor()))
+        }
+    }
+
+    pub fn audio_filter(self) -> Option<String> {
+        if self == SpeedPreset::Normal1x {
+            None
+        } else {
+            Some(format!("atempo={:.2}", self.factor()))
+        }
+    }
+
+    pub fn effective_duration(self, clip_duration: f64) -> f64 {
+        (clip_duration / self.factor()).max(0.0)
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum VolumeLevel {
+    V50,
+    #[default]
+    V100,
+    V150,
+    V200,
+}
+
+impl VolumeLevel {
+    pub fn all() -> &'static [VolumeLevel] {
+        &[
+            VolumeLevel::V50,
+            VolumeLevel::V100,
+            VolumeLevel::V150,
+            VolumeLevel::V200,
+        ]
+    }
+
+    pub fn factor(self) -> f64 {
+        match self {
+            VolumeLevel::V50 => 0.5,
+            VolumeLevel::V100 => 1.0,
+            VolumeLevel::V150 => 1.5,
+            VolumeLevel::V200 => 2.0,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            VolumeLevel::V50 => "50%",
+            VolumeLevel::V100 => "100%",
+            VolumeLevel::V150 => "150%",
+            VolumeLevel::V200 => "200%",
+        }
+    }
+
+    pub fn audio_filter(self) -> Option<String> {
+        if self == VolumeLevel::V100 {
+            None
+        } else {
+            Some(format!("volume={:.2}", self.factor()))
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ExportOptions {
     pub mute_audio: bool,
     pub cap_30fps: bool,
+    pub crop: AspectCrop,
+    pub speed: SpeedPreset,
+    pub volume: VolumeLevel,
+}
+
+fn build_audio_filters(options: ExportOptions) -> Option<String> {
+    if options.mute_audio {
+        return None;
+    }
+    let mut filters = Vec::new();
+    if let Some(af) = options.speed.audio_filter() {
+        filters.push(af);
+    }
+    if let Some(vf) = options.volume.audio_filter() {
+        filters.push(vf);
+    }
+    if filters.is_empty() {
+        None
+    } else {
+        Some(filters.join(","))
+    }
 }
 
 fn probe_hardware_encoder(encoder: VideoEncoder) -> bool {
@@ -300,6 +469,9 @@ pub fn build_ffmpeg_args(
             if options.mute_audio || p.muted || p.audio_kbps == 0 {
                 args.push("-an".to_string());
             } else {
+                if let Some(af) = build_audio_filters(options) {
+                    args.extend(["-af".to_string(), af]);
+                }
                 args.extend([
                     "-c:a".to_string(),
                     "aac".to_string(),
@@ -309,6 +481,12 @@ pub fn build_ffmpeg_args(
             }
 
             let mut filters = Vec::new();
+            if let Some(speed_vf) = options.speed.video_filter() {
+                filters.push(speed_vf);
+            }
+            if let Some(crop_vf) = options.crop.crop_filter() {
+                filters.push(crop_vf.to_string());
+            }
             if options.cap_30fps {
                 filters.push("fps=30".to_string());
             }
@@ -322,8 +500,11 @@ pub fn build_ffmpeg_args(
             args.extend(["-movflags".to_string(), "+faststart".to_string()]);
         }
         ExportMode::AudioMp3 => {
+            args.push("-vn".to_string());
+            if let Some(af) = build_audio_filters(options) {
+                args.extend(["-af".to_string(), af]);
+            }
             args.extend([
-                "-vn".to_string(),
                 "-c:a".to_string(),
                 "libmp3lame".to_string(),
                 "-b:a".to_string(),
@@ -331,8 +512,11 @@ pub fn build_ffmpeg_args(
             ]);
         }
         ExportMode::AudioOpus => {
+            args.push("-vn".to_string());
+            if let Some(af) = build_audio_filters(options) {
+                args.extend(["-af".to_string(), af]);
+            }
             args.extend([
-                "-vn".to_string(),
                 "-c:a".to_string(),
                 "libopus".to_string(),
                 "-b:a".to_string(),
@@ -340,12 +524,20 @@ pub fn build_ffmpeg_args(
             ]);
         }
         ExportMode::Gif => {
-            args.extend([
-                "-vf".to_string(),
-                "fps=15,scale=640:-1:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse".to_string(),
-                "-loop".to_string(),
-                "0".to_string(),
-            ]);
+            let mut prefix = Vec::new();
+            if let Some(speed_vf) = options.speed.video_filter() {
+                prefix.push(speed_vf);
+            }
+            if let Some(crop_vf) = options.crop.crop_filter() {
+                prefix.push(crop_vf.to_string());
+            }
+            prefix.push("fps=15".to_string());
+            prefix.push("scale=640:-1:flags=lanczos".to_string());
+            let vf = format!(
+                "{},split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse",
+                prefix.join(",")
+            );
+            args.extend(["-vf".to_string(), vf, "-loop".to_string(), "0".to_string()]);
         }
     }
 
@@ -403,6 +595,8 @@ mod tests {
         );
         assert!(args.contains(&"copy".to_string()));
         assert!(args.contains(&"make_zero".to_string()));
+        assert!(!args.contains(&"-vf".to_string()));
+        assert!(!args.contains(&"-af".to_string()));
         let t_idx = args.iter().position(|a| a == "-t").unwrap();
         assert_eq!(args[t_idx + 1], "20.000");
     }
@@ -497,11 +691,14 @@ mod tests {
             Some(&plan),
             ExportOptions {
                 mute_audio: true,
-                cap_30fps: false,
+                volume: VolumeLevel::V150,
+                speed: SpeedPreset::Double2x,
+                ..ExportOptions::default()
             },
         );
         assert!(args.contains(&"-an".to_string()));
         assert!(!args.contains(&"-c:a".to_string()));
+        assert!(!args.contains(&"-af".to_string()));
         assert!(!args.contains(&"aac".to_string()));
     }
 
@@ -517,8 +714,8 @@ mod tests {
             VideoEncoder::X264,
             Some(&short_plan),
             ExportOptions {
-                mute_audio: false,
                 cap_30fps: true,
+                ..ExportOptions::default()
             },
         );
         let vf_idx = args_no_scale.iter().position(|a| a == "-vf").unwrap();
@@ -534,12 +731,151 @@ mod tests {
             VideoEncoder::X264,
             Some(&long_plan),
             ExportOptions {
-                mute_audio: false,
                 cap_30fps: true,
+                ..ExportOptions::default()
             },
         );
         let vf_idx2 = args_with_scale.iter().position(|a| a == "-vf").unwrap();
         assert_eq!(args_with_scale[vf_idx2 + 1], "fps=30,scale=-2:480");
+    }
+
+    #[test]
+    fn aspect_crop_vertical_9x16_applies_to_compressed_and_gif() {
+        let plan = calculate_bitrate_plan(20.0, 9.5, 1080, false).unwrap();
+        let opts = ExportOptions {
+            crop: AspectCrop::Vertical9x16,
+            ..ExportOptions::default()
+        };
+        let args = build_ffmpeg_args(
+            "in.mp4",
+            "out.mp4",
+            0.0,
+            20.0,
+            ExportMode::Discord10Mb,
+            VideoEncoder::Qsv,
+            Some(&plan),
+            opts,
+        );
+        let vf_idx = args.iter().position(|a| a == "-vf").unwrap();
+        assert_eq!(args[vf_idx + 1], "crop=ih*9/16:ih:(iw-ih*9/16)/2:0");
+
+        let gif_args = build_ffmpeg_args(
+            "in.mp4",
+            "out.gif",
+            0.0,
+            10.0,
+            ExportMode::Gif,
+            VideoEncoder::X264,
+            None,
+            opts,
+        );
+        let gvf_idx = gif_args.iter().position(|a| a == "-vf").unwrap();
+        assert!(gif_args[gvf_idx + 1].starts_with("crop=ih*9/16:ih:(iw-ih*9/16)/2:0,fps=15,"));
+    }
+
+    #[test]
+    fn aspect_crop_square_1x1_applies_exact_filter() {
+        let plan = calculate_bitrate_plan(20.0, 9.5, 1080, false).unwrap();
+        let args = build_ffmpeg_args(
+            "in.mp4",
+            "out.mp4",
+            0.0,
+            20.0,
+            ExportMode::CustomMb,
+            VideoEncoder::X264,
+            Some(&plan),
+            ExportOptions {
+                crop: AspectCrop::Square1x1,
+                ..ExportOptions::default()
+            },
+        );
+        let vf_idx = args.iter().position(|a| a == "-vf").unwrap();
+        assert_eq!(
+            args[vf_idx + 1],
+            "crop=min(iw\\,ih):min(iw\\,ih):(iw-min(iw\\,ih))/2:(ih-min(iw\\,ih))/2"
+        );
+    }
+
+    #[test]
+    fn speed_double_2x_sets_setpts_atempo_and_effective_duration() {
+        let speed = SpeedPreset::Double2x;
+        assert_eq!(speed.effective_duration(60.0), 30.0);
+
+        let effective = speed.effective_duration(60.0);
+        let plan = calculate_bitrate_plan(effective, 9.5, 1080, false).unwrap();
+        let args = build_ffmpeg_args(
+            "in.mp4",
+            "out.mp4",
+            0.0,
+            60.0,
+            ExportMode::Discord10Mb,
+            VideoEncoder::Qsv,
+            Some(&plan),
+            ExportOptions {
+                speed,
+                ..ExportOptions::default()
+            },
+        );
+        let vf_idx = args.iter().position(|a| a == "-vf").unwrap();
+        assert!(args[vf_idx + 1].contains("setpts=0.5000*PTS"));
+
+        let af_idx = args.iter().position(|a| a == "-af").unwrap();
+        assert_eq!(args[af_idx + 1], "atempo=2.00");
+
+        let full_plan = calculate_bitrate_plan(60.0, 9.5, 1080, false).unwrap();
+        assert!(plan.video_kbps > full_plan.video_kbps);
+    }
+
+    #[test]
+    fn volume_150_applies_to_video_and_audio_only_modes() {
+        let plan = calculate_bitrate_plan(20.0, 9.5, 1080, false).unwrap();
+        let opts = ExportOptions {
+            volume: VolumeLevel::V150,
+            ..ExportOptions::default()
+        };
+
+        let video_args = build_ffmpeg_args(
+            "in.mp4",
+            "out.mp4",
+            0.0,
+            20.0,
+            ExportMode::Discord10Mb,
+            VideoEncoder::X264,
+            Some(&plan),
+            opts,
+        );
+        let v_af = video_args.iter().position(|a| a == "-af").unwrap();
+        assert_eq!(video_args[v_af + 1], "volume=1.50");
+
+        let mp3_args = build_ffmpeg_args(
+            "in.mp4",
+            "out.mp3",
+            0.0,
+            20.0,
+            ExportMode::AudioMp3,
+            VideoEncoder::X264,
+            None,
+            opts,
+        );
+        let m_af = mp3_args.iter().position(|a| a == "-af").unwrap();
+        assert_eq!(mp3_args[m_af + 1], "volume=1.50");
+
+        let opus_args = build_ffmpeg_args(
+            "in.mp4",
+            "out.opus",
+            0.0,
+            20.0,
+            ExportMode::AudioOpus,
+            VideoEncoder::X264,
+            None,
+            ExportOptions {
+                speed: SpeedPreset::Double2x,
+                volume: VolumeLevel::V150,
+                ..ExportOptions::default()
+            },
+        );
+        let o_af = opus_args.iter().position(|a| a == "-af").unwrap();
+        assert_eq!(opus_args[o_af + 1], "atempo=2.00,volume=1.50");
     }
 
     #[test]

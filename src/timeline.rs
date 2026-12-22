@@ -1,16 +1,14 @@
 use iced::alignment::{Horizontal, Vertical};
 use iced::mouse;
-use iced::widget::canvas::{
-    self, event, fill, stroke, Canvas, Frame, Geometry, Path, Stroke, Text,
-};
+use iced::widget::canvas::{self, event, fill, Canvas, Frame, Geometry, Path, Stroke, Text};
 use iced::{Color, Element, Length, Point, Rectangle, Renderer, Size, Theme};
 
 use crate::bitrate::format_timecode_short;
-use crate::theme::{CARD_BG, CYAN, MAGENTA, TEXT_DIM, TEXT_MUTED, TEXT_PRIMARY, VIOLET, VIOLET_LIGHT};
+use crate::theme::{BORDER_HAIRLINE, CTA_BG, CTA_TEXT, INPUT_BG, SILVER, TEXT_DIM, TEXT_MUTED, TEXT_PRIMARY};
 
-const TRACK_PAD_X: f32 = 16.0;
+const TRACK_PAD_X: f32 = 14.0;
 const TRACK_Y: f32 = 34.0;
-const TRACK_H: f32 = 34.0;
+const TRACK_H: f32 = 38.0;
 const HANDLE_HIT_RADIUS: f32 = 14.0;
 const MIN_GAP_SECS: f64 = 0.2;
 
@@ -72,7 +70,7 @@ impl<'a, Message> Timeline<'a, Message> {
     {
         Canvas::new(self)
             .width(Length::Fill)
-            .height(Length::Fixed(92.0))
+            .height(Length::Fixed(96.0))
             .into()
     }
 
@@ -152,7 +150,6 @@ impl<Message> canvas::Program<Message> for Timeline<'_, Message> {
                     return (event::Status::Captured, None);
                 }
 
-                // Clic fuera de los handles: mover el handle más cercano.
                 let clicked_secs = self.x_to_secs(pos.x, track);
                 if d_start <= d_end {
                     let max_s = (self.end_secs - MIN_GAP_SECS).max(0.0);
@@ -271,38 +268,23 @@ impl<Message> canvas::Program<Message> for Timeline<'_, Message> {
         let mut frame = Frame::new(renderer, bounds.size());
         let track = self.track_rect(bounds);
 
-        // Base de la barra de video
+        // Base de la pista
         let base_path = Path::rounded_rectangle(
             Point::new(track.x, track.y),
             Size::new(track.width, track.height),
-            8.0.into(),
+            6.0.into(),
         );
-        frame.fill(
-            &base_path,
-            Color {
-                r: 0.055,
-                g: 0.043,
-                b: 0.105,
-                a: 0.95,
-            },
-        );
+        frame.fill(&base_path, INPUT_BG);
         frame.stroke(
             &base_path,
-            Stroke::default().with_width(1.0).with_color(Color {
-                r: 0.655,
-                g: 0.545,
-                b: 0.980,
-                a: 0.22,
-            }),
+            Stroke::default().with_width(1.0).with_color(BORDER_HAIRLINE),
         );
 
-        // Estado vacío cuando aún no hay video
         if self.duration_secs <= 0.1 {
-            // Líneas sutiles decorativas
-            let bar_count = 36usize;
+            let bar_count = 40usize;
             for i in 1..bar_count {
                 let x = track.x + (i as f32 / bar_count as f32) * track.width;
-                let h = if i % 4 == 0 { 14.0 } else { 8.0 };
+                let h = if i % 5 == 0 { 16.0 } else { 9.0 };
                 let tick = Path::line(
                     Point::new(x, track.y + (track.height - h) * 0.5),
                     Point::new(x, track.y + (track.height + h) * 0.5),
@@ -310,18 +292,18 @@ impl<Message> canvas::Program<Message> for Timeline<'_, Message> {
                 frame.stroke(
                     &tick,
                     Stroke::default().with_width(1.0).with_color(Color {
-                        r: 0.655,
-                        g: 0.545,
-                        b: 0.980,
-                        a: 0.14,
+                        r: 1.0,
+                        g: 1.0,
+                        b: 1.0,
+                        a: 0.08,
                     }),
                 );
             }
             frame.fill_text(Text {
-                content: "Carga un video para activar la línea de tiempo interactiva".to_string(),
+                content: "Carga un video para activar la línea de tiempo".to_string(),
                 position: Point::new(track.x + track.width * 0.5, track.y + track.height * 0.5),
                 color: TEXT_DIM,
-                size: 12.0.into(),
+                size: 11.5.into(),
                 horizontal_alignment: Horizontal::Center,
                 vertical_alignment: Vertical::Center,
                 ..Text::default()
@@ -329,23 +311,23 @@ impl<Message> canvas::Program<Message> for Timeline<'_, Message> {
             return vec![frame.into_geometry()];
         }
 
-        // Onda / marcas estilizadas de fondo a lo largo del track
-        let tick_count = ((track.width / 10.0) as usize).clamp(24, 90);
+        // Onda monocromática de fondo
+        let tick_count = ((track.width / 8.0) as usize).clamp(28, 96);
         for i in 1..tick_count {
             let t = i as f32 / tick_count as f32;
             let x = track.x + t * track.width;
-            let wave = ((t * 19.0).sin().abs() * 0.55 + (t * 43.0).cos().abs() * 0.45) * 18.0 + 4.0;
+            let wave = ((t * 19.0).sin().abs() * 0.55 + (t * 43.0).cos().abs() * 0.45) * 20.0 + 4.0;
             let line = Path::line(
                 Point::new(x, track.y + (track.height - wave) * 0.5),
                 Point::new(x, track.y + (track.height + wave) * 0.5),
             );
             frame.stroke(
                 &line,
-                Stroke::default().with_width(1.5).with_color(Color {
-                    r: 0.545,
-                    g: 0.361,
-                    b: 0.965,
-                    a: 0.16,
+                Stroke::default().with_width(1.3).with_color(Color {
+                    r: 1.0,
+                    g: 1.0,
+                    b: 1.0,
+                    a: 0.12,
                 }),
             );
         }
@@ -354,22 +336,22 @@ impl<Message> canvas::Program<Message> for Timeline<'_, Message> {
         let end_x = self.secs_to_x(self.end_secs, track);
         let active_w = (end_x - start_x).max(4.0);
 
-        // Zonas descartadas oscurecidas (izquierda y derecha)
+        // Zonas descartadas oscuras
         let dim_color = Color {
-            r: 0.025,
-            g: 0.018,
-            b: 0.052,
-            a: 0.72,
+            r: 0.02,
+            g: 0.02,
+            b: 0.025,
+            a: 0.78,
         };
         if start_x > track.x + 1.0 {
             let left_dim = Path::rounded_rectangle(
                 Point::new(track.x, track.y),
                 Size::new((start_x - track.x).max(0.0), track.height),
                 iced::border::Radius {
-                    top_left: 8.0,
+                    top_left: 6.0,
                     top_right: 0.0,
                     bottom_right: 0.0,
-                    bottom_left: 8.0,
+                    bottom_left: 6.0,
                 },
             );
             frame.fill(&left_dim, dim_color);
@@ -380,182 +362,118 @@ impl<Message> canvas::Program<Message> for Timeline<'_, Message> {
                 Size::new((track.x + track.width - end_x).max(0.0), track.height),
                 iced::border::Radius {
                     top_left: 0.0,
-                    top_right: 8.0,
-                    bottom_right: 8.0,
+                    top_right: 6.0,
+                    bottom_right: 6.0,
                     bottom_left: 0.0,
                 },
             );
             frame.fill(&right_dim, dim_color);
         }
 
-        // Glow exterior suave bajo la región activa
-        let glow_rect = Path::rounded_rectangle(
-            Point::new(start_x - 2.0, track.y - 3.0),
-            Size::new(active_w + 4.0, track.height + 6.0),
-            9.0.into(),
-        );
-        let glow_grad = canvas::gradient::Linear::new(
-            Point::new(start_x, track.y),
-            Point::new(end_x, track.y),
-        )
-        .add_stop(0.0, Color { a: 0.24, ..VIOLET })
-        .add_stop(0.5, Color { a: 0.20, ..MAGENTA })
-        .add_stop(1.0, Color { a: 0.24, ..CYAN });
-        frame.fill(&glow_rect, glow_grad);
-
-        // Región activa con gradiente violeta -> cian eléctrico
+        // Región activa en gradiente blanco / gris luminoso
         let active_rect = Path::rounded_rectangle(
             Point::new(start_x, track.y),
             Size::new(active_w, track.height),
-            6.0.into(),
+            4.0.into(),
         );
         let active_grad = canvas::gradient::Linear::new(
             Point::new(start_x, track.y),
             Point::new(end_x, track.y),
         )
-        .add_stop(0.0, Color { a: 0.52, ..VIOLET })
-        .add_stop(0.55, Color { a: 0.42, ..VIOLET_LIGHT })
-        .add_stop(1.0, Color { a: 0.50, ..CYAN });
+        .add_stop(0.0, Color { r: 0.90, g: 0.90, b: 0.92, a: 0.30 })
+        .add_stop(0.5, Color { r: 0.98, g: 0.98, b: 0.99, a: 0.22 })
+        .add_stop(1.0, Color { r: 0.85, g: 0.85, b: 0.88, a: 0.30 });
         frame.fill(&active_rect, fill::Fill::from(active_grad));
 
-        // Borde brillante superior/inferior de la selección activa
-        let border_grad = canvas::gradient::Linear::new(
-            Point::new(start_x, track.y),
-            Point::new(end_x, track.y),
-        )
-        .add_stop(0.0, MAGENTA)
-        .add_stop(0.45, VIOLET_LIGHT)
-        .add_stop(1.0, CYAN);
+        // Borde nítido blanco/plata
         frame.stroke(
             &active_rect,
-            Stroke::default().with_width(2.0).with_color(Color::WHITE),
-        );
-        frame.stroke(
-            &active_rect,
-            Stroke {
-                style: stroke::Style::Gradient(border_grad.into()),
-                width: 2.2,
-                ..Stroke::default()
-            },
+            Stroke::default().with_width(1.6).with_color(SILVER),
         );
 
-        // Marcas dentro de la región activa (aspecto editor de estudio)
-        let inner_step = 12.0;
-        let mut wx = start_x + 8.0;
-        while wx < end_x - 8.0 {
+        // Onda iluminada dentro del tramo activo
+        let inner_step = 9.0;
+        let mut wx = start_x + 7.0;
+        while wx < end_x - 7.0 {
             let t = (wx - track.x) / track.width;
-            let amp = ((t * 23.0).sin().abs() * 0.6 + (t * 47.0).cos().abs() * 0.4) * 18.0 + 4.0;
+            let amp = ((t * 23.0).sin().abs() * 0.6 + (t * 47.0).cos().abs() * 0.4) * 20.0 + 4.0;
             let line = Path::line(
                 Point::new(wx, track.y + (track.height - amp) * 0.5),
                 Point::new(wx, track.y + (track.height + amp) * 0.5),
             );
             frame.stroke(
                 &line,
-                Stroke::default().with_width(1.6).with_color(Color {
-                    r: 1.0,
-                    g: 1.0,
-                    b: 1.0,
-                    a: 0.32,
+                Stroke::default().with_width(1.5).with_color(Color {
+                    r: 0.98,
+                    g: 0.98,
+                    b: 0.98,
+                    a: 0.45,
                 }),
             );
             wx += inner_step;
         }
 
-        // Marcador de INICIO
+        // Handles monocromáticos blanco y plata
         let start_dragging = matches!(state, DragMode::Start);
-        let handle_start_color = if start_dragging { Color::WHITE } else { MAGENTA };
-        let start_bar = Path::rounded_rectangle(
-            Point::new(start_x - 3.0, track.y - 5.0),
-            Size::new(6.0, track.height + 10.0),
-            3.0.into(),
-        );
-        frame.fill(&start_bar, handle_start_color);
-        frame.stroke(
-            &start_bar,
-            Stroke::default().with_width(1.5).with_color(if start_dragging {
-                MAGENTA
-            } else {
-                Color::WHITE
-            }),
-        );
-        let start_grip = Path::circle(Point::new(start_x, track.y + track.height * 0.5), 4.5);
-        frame.fill(&start_grip, Color::WHITE);
-        frame.stroke(
-            &start_grip,
-            Stroke::default().with_width(1.5).with_color(MAGENTA),
-        );
-
-        // Marcador de FIN
         let end_dragging = matches!(state, DragMode::End);
-        let handle_end_color = if end_dragging { Color::WHITE } else { CYAN };
-        let end_bar = Path::rounded_rectangle(
-            Point::new(end_x - 3.0, track.y - 5.0),
-            Size::new(6.0, track.height + 10.0),
-            3.0.into(),
-        );
-        frame.fill(&end_bar, handle_end_color);
-        frame.stroke(
-            &end_bar,
-            Stroke::default().with_width(1.5).with_color(if end_dragging {
-                CYAN
-            } else {
-                Color::WHITE
-            }),
-        );
-        let end_grip = Path::circle(Point::new(end_x, track.y + track.height * 0.5), 4.5);
-        frame.fill(&end_grip, Color::WHITE);
-        frame.stroke(
-            &end_grip,
-            Stroke::default().with_width(1.5).with_color(CYAN),
-        );
 
-        // Pill superior flotante con la duración recortada
+        for (x, dragging) in [(start_x, start_dragging), (end_x, end_dragging)] {
+            let bar_w = if dragging { 8.0 } else { 6.0 };
+            let bar = Path::rounded_rectangle(
+                Point::new(x - bar_w * 0.5, track.y - 4.0),
+                Size::new(bar_w, track.height + 8.0),
+                3.0.into(),
+            );
+            frame.fill(&bar, if dragging { Color::WHITE } else { CTA_BG });
+            frame.stroke(
+                &bar,
+                Stroke::default().with_width(1.0).with_color(Color {
+                    r: 0.04,
+                    g: 0.04,
+                    b: 0.05,
+                    a: 0.9,
+                }),
+            );
+
+            // Línea de agarre interior
+            let grip = Path::line(
+                Point::new(x, track.y + track.height * 0.30),
+                Point::new(x, track.y + track.height * 0.70),
+            );
+            frame.stroke(
+                &grip,
+                Stroke::default().with_width(1.4).with_color(CTA_TEXT),
+            );
+        }
+
+        // Pill superior con duración seleccionada
         let clip_dur = (self.end_secs - self.start_secs).max(0.0);
-        let pill_label = format!("Recorte: {}", format_timecode_short(clip_dur));
-        let pill_w = (pill_label.len() as f32 * 7.2 + 22.0).max(106.0);
-        let pill_h = 21.0;
+        let pill_label = format!("Recorte {}", format_timecode_short(clip_dur));
+        let pill_w = (pill_label.len() as f32 * 6.8 + 20.0).max(94.0);
+        let pill_h = 20.0;
         let mid_x = (start_x + end_x) * 0.5;
-        let pill_x = (mid_x - pill_w * 0.5).clamp(track.x, (track.x + track.width - pill_w).max(track.x));
+        let pill_x =
+            (mid_x - pill_w * 0.5).clamp(track.x, (track.x + track.width - pill_w).max(track.x));
         let pill_y = 6.0;
 
         let pill_path = Path::rounded_rectangle(
             Point::new(pill_x, pill_y),
             Size::new(pill_w, pill_h),
-            10.5.into(),
+            6.0.into(),
         );
-        let pill_grad = canvas::gradient::Linear::new(
-            Point::new(pill_x, pill_y),
-            Point::new(pill_x + pill_w, pill_y),
-        )
-        .add_stop(0.0, Color { a: 0.94, ..VIOLET })
-        .add_stop(1.0, Color { a: 0.94, ..CYAN });
-        frame.fill(&pill_path, pill_grad);
-        frame.stroke(
-            &pill_path,
-            Stroke::default().with_width(1.0).with_color(Color {
-                r: 1.0,
-                g: 1.0,
-                b: 1.0,
-                a: 0.35,
-            }),
-        );
+        frame.fill(&pill_path, CTA_BG);
         frame.fill_text(Text {
             content: pill_label,
             position: Point::new(pill_x + pill_w * 0.5, pill_y + pill_h * 0.5 + 0.5),
-            color: Color {
-                r: 0.04,
-                g: 0.03,
-                b: 0.08,
-                a: 1.0,
-            },
-            size: 11.5.into(),
+            color: CTA_TEXT,
+            size: 10.5.into(),
             horizontal_alignment: Horizontal::Center,
             vertical_alignment: Vertical::Center,
             ..Text::default()
         });
 
-        // Regla de marcas de tiempo inferior
-        let major_steps = if track.width > 560.0 { 6usize } else { 4usize };
+        // Regla de tiempo inferior
+        let major_steps = if track.width > 520.0 { 6usize } else { 4usize };
         let ruler_y = track.y + track.height + 9.0;
         for i in 0..=major_steps {
             let ratio = i as f32 / major_steps as f32;
@@ -564,10 +482,10 @@ impl<Message> canvas::Program<Message> for Timeline<'_, Message> {
             frame.stroke(
                 &tick,
                 Stroke::default().with_width(1.0).with_color(Color {
-                    r: 0.655,
-                    g: 0.545,
-                    b: 0.980,
-                    a: 0.38,
+                    r: 0.63,
+                    g: 0.63,
+                    b: 0.67,
+                    a: 0.45,
                 }),
             );
             let t_secs = self.duration_secs * ratio as f64;
@@ -587,23 +505,22 @@ impl<Message> canvas::Program<Message> for Timeline<'_, Message> {
                 } else {
                     TEXT_MUTED
                 },
-                size: 10.5.into(),
+                size: 10.0.into(),
                 horizontal_alignment: h_align,
                 vertical_alignment: Vertical::Center,
                 ..Text::default()
             });
         }
 
-        // Borde sutil de referencia si se está arrastrando la ventana
         if matches!(state, DragMode::Window { .. }) {
             let outline = Path::rounded_rectangle(
                 Point::new(start_x, track.y),
                 Size::new(active_w, track.height),
-                6.0.into(),
+                4.0.into(),
             );
             frame.stroke(
                 &outline,
-                Stroke::default().with_width(1.2).with_color(CARD_BG),
+                Stroke::default().with_width(1.5).with_color(Color::WHITE),
             );
         }
 

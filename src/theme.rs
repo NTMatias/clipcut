@@ -8,77 +8,45 @@ use iced::widget::{
 };
 use iced::{color, Background, Border, Color, Gradient, Radians, Shadow, Theme};
 
-// ── Paleta Cinema Studio Violet & Sunset ─────────────────────────────────────
+// ── Paleta Minimalista Negro / Blanco / Gris ─────────────────────────────────
 
-pub const BG_TOP: Color = color!(0x0a0814);
-pub const BG_BOTTOM: Color = color!(0x16102b);
+pub const BG_BASE: Color = color!(0x08080a);
+pub const STAGE_BG: Color = color!(0x000000);
+pub const CARD_BG: Color = color!(0x121215);
+pub const CARD_BG_ELEVATED: Color = color!(0x1b1b20);
+pub const BORDER_HAIRLINE: Color = color!(0x27272c);
+pub const BORDER_STRONG: Color = color!(0x3f3f46);
 
-pub const CARD_BG: Color = Color {
-    r: 0.098,
-    g: 0.075,
-    b: 0.173,
-    a: 0.80,
-};
-pub const CARD_BG_ELEVATED: Color = Color {
-    r: 0.133,
-    g: 0.102,
-    b: 0.231,
-    a: 0.88,
-};
-pub const CARD_BORDER: Color = Color {
-    r: 0.655,
-    g: 0.545,
-    b: 0.980,
-    a: 0.17,
-};
+pub const CTA_BG: Color = color!(0xfafafa);
+pub const CTA_TEXT: Color = color!(0x09090b);
+pub const SILVER: Color = color!(0xe4e4e7);
 
-pub const VIOLET: Color = color!(0x8b5cf6);
-pub const VIOLET_LIGHT: Color = color!(0xa78bfa);
-pub const MAGENTA: Color = color!(0xec4899);
-pub const ROSE: Color = color!(0xf43f5e);
-pub const CYAN: Color = color!(0x22d3ee);
-pub const DISCORD: Color = color!(0x5865f2);
-pub const WHATSAPP: Color = color!(0x25d366);
-pub const AMBER: Color = color!(0xf59e0b);
-pub const EMERALD: Color = color!(0x10b981);
+pub const TEXT_PRIMARY: Color = color!(0xfafafa);
+pub const TEXT_SECONDARY: Color = color!(0xd4d4d8);
+pub const TEXT_MUTED: Color = color!(0xa1a1aa);
+pub const TEXT_DIM: Color = color!(0x71717a);
 
-pub const TEXT_PRIMARY: Color = color!(0xf8fafc);
-pub const TEXT_SECONDARY: Color = color!(0xc4b5fd);
-pub const TEXT_MUTED: Color = color!(0x94a3b8);
-pub const TEXT_DIM: Color = color!(0x64748b);
+pub const INPUT_BG: Color = color!(0x0c0c0f);
 
-pub const INPUT_BG: Color = Color {
-    r: 0.055,
-    g: 0.043,
-    b: 0.102,
-    a: 0.92,
-};
+// Acentos funcionales estrictos
+pub const SUCCESS: Color = color!(0x22c55e);
+pub const ERROR: Color = color!(0xef4444);
 
 pub fn studio_theme() -> Theme {
     Theme::custom(
-        "Cinema Studio Violet & Sunset".to_string(),
+        "ClipCut Monochrome Studio".to_string(),
         Palette {
-            background: BG_TOP,
+            background: BG_BASE,
             text: TEXT_PRIMARY,
-            primary: VIOLET,
-            success: EMERALD,
-            danger: ROSE,
+            primary: CTA_BG,
+            success: SUCCESS,
+            danger: ERROR,
         },
     )
 }
 
 fn with_alpha(c: Color, a: f32) -> Color {
     Color { a, ..c }
-}
-
-fn mix(a: Color, b: Color, t: f32) -> Color {
-    let t = t.clamp(0.0, 1.0);
-    Color {
-        r: a.r + (b.r - a.r) * t,
-        g: a.g + (b.g - a.g) * t,
-        b: a.b + (b.b - a.b) * t,
-        a: a.a + (b.a - a.a) * t,
-    }
 }
 
 pub fn linear_gradient(angle_rad: f32, start: Color, end: Color) -> Background {
@@ -88,25 +56,13 @@ pub fn linear_gradient(angle_rad: f32, start: Color, end: Color) -> Background {
     Background::Gradient(Gradient::Linear(grad))
 }
 
-pub fn linear_gradient_3(angle_rad: f32, a: Color, b: Color, c: Color) -> Background {
-    let grad = Linear::new(Radians(angle_rad))
-        .add_stop(0.0, a)
-        .add_stop(0.52, b)
-        .add_stop(1.0, c);
-    Background::Gradient(Gradient::Linear(grad))
-}
-
 // ── Containers ───────────────────────────────────────────────────────────────
 
 pub fn app_background(_theme: &Theme) -> container::Style {
     container::Style {
-        background: Some(linear_gradient_3(
-            0.55,
-            BG_TOP,
-            color!(0x100b21),
-            BG_BOTTOM,
-        )),
+        background: Some(Background::Color(BG_BASE)),
         text_color: Some(TEXT_PRIMARY),
+        shadow: Shadow::default(),
         ..Default::default()
     }
 }
@@ -115,9 +71,30 @@ pub fn card_style(_theme: &Theme) -> container::Style {
     container::Style {
         background: Some(Background::Color(CARD_BG)),
         border: Border {
-            color: CARD_BORDER,
+            color: BORDER_HAIRLINE,
             width: 1.0,
-            radius: 14.0.into(),
+            radius: 12.0.into(),
+        },
+        shadow: Shadow::default(),
+        text_color: Some(TEXT_PRIMARY),
+    }
+}
+
+pub fn stage_style(is_hovered: bool) -> impl Fn(&Theme) -> container::Style {
+    move |_theme: &Theme| container::Style {
+        background: Some(Background::Color(if is_hovered {
+            color!(0x141418)
+        } else {
+            STAGE_BG
+        })),
+        border: Border {
+            color: if is_hovered {
+                CTA_BG
+            } else {
+                BORDER_HAIRLINE
+            },
+            width: if is_hovered { 1.6 } else { 1.0 },
+            radius: 12.0.into(),
         },
         shadow: Shadow::default(),
         text_color: Some(TEXT_PRIMARY),
@@ -126,37 +103,10 @@ pub fn card_style(_theme: &Theme) -> container::Style {
 
 pub fn dock_style(_theme: &Theme) -> container::Style {
     container::Style {
-        background: Some(linear_gradient(
-            0.0,
-            Color {
-                r: 0.118,
-                g: 0.086,
-                b: 0.216,
-                a: 0.94,
-            },
-            Color {
-                r: 0.075,
-                g: 0.055,
-                b: 0.145,
-                a: 0.96,
-            },
-        )),
+        background: Some(Background::Color(CARD_BG_ELEVATED)),
         border: Border {
-            color: with_alpha(VIOLET_LIGHT, 0.34),
-            width: 1.2,
-            radius: 16.0.into(),
-        },
-        shadow: Shadow::default(),
-        text_color: Some(TEXT_PRIMARY),
-    }
-}
-
-pub fn warning_card_style(_theme: &Theme) -> container::Style {
-    container::Style {
-        background: Some(Background::Color(with_alpha(AMBER, 0.12))),
-        border: Border {
-            color: with_alpha(AMBER, 0.55),
-            width: 1.2,
+            color: BORDER_STRONG,
+            width: 1.0,
             radius: 12.0.into(),
         },
         shadow: Shadow::default(),
@@ -164,67 +114,29 @@ pub fn warning_card_style(_theme: &Theme) -> container::Style {
     }
 }
 
-pub fn dropzone_style(is_hovered: bool, has_media: bool) -> impl Fn(&Theme) -> container::Style {
-    move |_theme: &Theme| {
-        if is_hovered {
-            container::Style {
-                background: Some(linear_gradient(
-                    FRAC_PI_2,
-                    with_alpha(VIOLET, 0.26),
-                    with_alpha(CYAN, 0.22),
-                )),
-                border: Border {
-                    color: CYAN,
-                    width: 2.2,
-                    radius: 16.0.into(),
-                },
-                shadow: Shadow::default(),
-                text_color: Some(TEXT_PRIMARY),
-            }
-        } else if has_media {
-            container::Style {
-                background: Some(linear_gradient(
-                    FRAC_PI_2,
-                    with_alpha(CARD_BG_ELEVATED, 0.88),
-                    with_alpha(CARD_BG, 0.84),
-                )),
-                border: Border {
-                    color: with_alpha(CYAN, 0.34),
-                    width: 1.1,
-                    radius: 14.0.into(),
-                },
-                shadow: Shadow::default(),
-                text_color: Some(TEXT_PRIMARY),
-            }
-        } else {
-            container::Style {
-                background: Some(linear_gradient(
-                    0.35,
-                    with_alpha(VIOLET, 0.08),
-                    with_alpha(MAGENTA, 0.05),
-                )),
-                border: Border {
-                    color: with_alpha(VIOLET_LIGHT, 0.36),
-                    width: 1.4,
-                    radius: 16.0.into(),
-                },
-                shadow: Shadow::default(),
-                text_color: Some(TEXT_PRIMARY),
-            }
-        }
+pub fn notice_box_style(_theme: &Theme) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(INPUT_BG)),
+        border: Border {
+            color: BORDER_HAIRLINE,
+            width: 1.0,
+            radius: 8.0.into(),
+        },
+        shadow: Shadow::default(),
+        text_color: Some(TEXT_SECONDARY),
     }
 }
 
-pub fn badge_style(accent: Color) -> impl Fn(&Theme) -> container::Style {
-    move |_theme: &Theme| container::Style {
-        background: Some(Background::Color(with_alpha(accent, 0.16))),
+pub fn warning_card_style(_theme: &Theme) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(with_alpha(ERROR, 0.10))),
         border: Border {
-            color: with_alpha(accent, 0.50),
+            color: with_alpha(ERROR, 0.55),
             width: 1.0,
             radius: 10.0.into(),
         },
-        text_color: Some(mix(accent, Color::WHITE, 0.45)),
-        ..Default::default()
+        shadow: Shadow::default(),
+        text_color: Some(TEXT_PRIMARY),
     }
 }
 
@@ -232,111 +144,144 @@ pub fn inner_box_style(_theme: &Theme) -> container::Style {
     container::Style {
         background: Some(Background::Color(INPUT_BG)),
         border: Border {
-            color: with_alpha(VIOLET_LIGHT, 0.16),
+            color: BORDER_HAIRLINE,
             width: 1.0,
-            radius: 10.0.into(),
+            radius: 8.0.into(),
         },
+        shadow: Shadow::default(),
         text_color: Some(TEXT_PRIMARY),
-        ..Default::default()
+    }
+}
+
+pub fn badge_neutral_style(_theme: &Theme) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(CARD_BG_ELEVATED)),
+        border: Border {
+            color: BORDER_HAIRLINE,
+            width: 1.0,
+            radius: 6.0.into(),
+        },
+        shadow: Shadow::default(),
+        text_color: Some(TEXT_SECONDARY),
+    }
+}
+
+pub fn badge_accent_style(accent: Color) -> impl Fn(&Theme) -> container::Style {
+    move |_theme: &Theme| container::Style {
+        background: Some(Background::Color(with_alpha(accent, 0.12))),
+        border: Border {
+            color: with_alpha(accent, 0.48),
+            width: 1.0,
+            radius: 6.0.into(),
+        },
+        shadow: Shadow::default(),
+        text_color: Some(accent),
+    }
+}
+
+pub fn badge_inverted_style(_theme: &Theme) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(CTA_BG)),
+        border: Border {
+            color: CTA_BG,
+            width: 1.0,
+            radius: 6.0.into(),
+        },
+        shadow: Shadow::default(),
+        text_color: Some(CTA_TEXT),
     }
 }
 
 pub fn brand_icon_style(_theme: &Theme) -> container::Style {
     container::Style {
-        background: Some(linear_gradient(0.75, VIOLET, MAGENTA)),
+        background: Some(Background::Color(CTA_BG)),
         border: Border {
-            color: with_alpha(Color::WHITE, 0.32),
-            width: 1.2,
-            radius: 12.0.into(),
+            color: CTA_BG,
+            width: 1.0,
+            radius: 9.0.into(),
         },
         shadow: Shadow::default(),
-        text_color: Some(Color::WHITE),
+        text_color: Some(CTA_TEXT),
     }
 }
 
-pub fn bitrate_segment_style(accent: Color, radius_left: f32, radius_right: f32) -> impl Fn(&Theme) -> container::Style {
+pub fn bitrate_video_bar_style(full_width: bool) -> impl Fn(&Theme) -> container::Style {
     move |_theme: &Theme| container::Style {
-        background: Some(Background::Color(accent)),
+        background: Some(linear_gradient(FRAC_PI_2, color!(0xd4d4d8), CTA_BG)),
         border: Border {
             color: Color::TRANSPARENT,
             width: 0.0,
             radius: iced::border::Radius {
-                top_left: radius_left,
-                top_right: radius_right,
-                bottom_right: radius_right,
-                bottom_left: radius_left,
+                top_left: 4.0,
+                top_right: if full_width { 4.0 } else { 0.0 },
+                bottom_right: if full_width { 4.0 } else { 0.0 },
+                bottom_left: 4.0,
             },
         },
+        shadow: Shadow::default(),
         ..Default::default()
     }
 }
 
-pub fn bitrate_video_gradient_style(full_width: bool) -> impl Fn(&Theme) -> container::Style {
-    move |_theme: &Theme| container::Style {
-        background: Some(linear_gradient(FRAC_PI_2, VIOLET, CYAN)),
+pub fn bitrate_audio_bar_style(_theme: &Theme) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(color!(0x3f3f46))),
         border: Border {
             color: Color::TRANSPARENT,
             width: 0.0,
             radius: iced::border::Radius {
-                top_left: 5.0,
-                top_right: if full_width { 5.0 } else { 0.0 },
-                bottom_right: if full_width { 5.0 } else { 0.0 },
-                bottom_left: 5.0,
+                top_left: 0.0,
+                top_right: 4.0,
+                bottom_right: 4.0,
+                bottom_left: 0.0,
             },
         },
+        shadow: Shadow::default(),
         ..Default::default()
     }
 }
 
-// ── Buttons ──────────────────────────────────────────────────────────────────
+// ── Buttons (con feedback táctil blanco/negro) ──────────────────────────────
 
 pub fn primary_cta_button(_theme: &Theme, status: button::Status) -> button::Style {
     match status {
         button::Status::Active => button::Style {
-            background: Some(linear_gradient(FRAC_PI_2, VIOLET, MAGENTA)),
-            text_color: Color::WHITE,
+            background: Some(Background::Color(CTA_BG)),
+            text_color: CTA_TEXT,
             border: Border {
-                color: with_alpha(Color::WHITE, 0.28),
+                color: CTA_BG,
                 width: 1.0,
-                radius: 12.0.into(),
+                radius: 8.0.into(),
             },
             shadow: Shadow::default(),
         },
         button::Status::Hovered => button::Style {
-            background: Some(linear_gradient(
-                FRAC_PI_2,
-                mix(VIOLET, Color::WHITE, 0.16),
-                mix(MAGENTA, Color::WHITE, 0.16),
-            )),
-            text_color: Color::WHITE,
+            background: Some(Background::Color(color!(0xe4e4e7))),
+            text_color: CTA_TEXT,
             border: Border {
-                color: with_alpha(Color::WHITE, 0.58),
+                color: Color::WHITE,
                 width: 1.2,
-                radius: 12.0.into(),
+                radius: 8.0.into(),
             },
             shadow: Shadow::default(),
         },
         button::Status::Pressed => button::Style {
-            background: Some(linear_gradient(
-                FRAC_PI_2,
-                mix(VIOLET, Color::BLACK, 0.18),
-                mix(MAGENTA, Color::BLACK, 0.18),
-            )),
-            text_color: with_alpha(Color::WHITE, 0.92),
+            background: Some(Background::Color(color!(0xa1a1aa))),
+            text_color: CTA_TEXT,
             border: Border {
-                color: with_alpha(Color::WHITE, 0.22),
+                color: color!(0xa1a1aa),
                 width: 1.0,
-                radius: 12.0.into(),
+                radius: 8.0.into(),
             },
             shadow: Shadow::default(),
         },
         button::Status::Disabled => button::Style {
-            background: Some(Background::Color(with_alpha(VIOLET, 0.22))),
-            text_color: with_alpha(TEXT_MUTED, 0.65),
+            background: Some(Background::Color(CARD_BG)),
+            text_color: TEXT_DIM,
             border: Border {
-                color: with_alpha(VIOLET_LIGHT, 0.15),
+                color: BORDER_HAIRLINE,
                 width: 1.0,
-                radius: 12.0.into(),
+                radius: 8.0.into(),
             },
             shadow: Shadow::default(),
         },
@@ -346,87 +291,87 @@ pub fn primary_cta_button(_theme: &Theme, status: button::Status) -> button::Sty
 pub fn secondary_button(_theme: &Theme, status: button::Status) -> button::Style {
     match status {
         button::Status::Active => button::Style {
-            background: Some(Background::Color(with_alpha(VIOLET_LIGHT, 0.12))),
+            background: Some(Background::Color(CARD_BG_ELEVATED)),
             text_color: TEXT_PRIMARY,
             border: Border {
-                color: with_alpha(VIOLET_LIGHT, 0.32),
+                color: BORDER_HAIRLINE,
                 width: 1.0,
-                radius: 10.0.into(),
+                radius: 8.0.into(),
             },
             shadow: Shadow::default(),
         },
         button::Status::Hovered => button::Style {
-            background: Some(Background::Color(with_alpha(VIOLET_LIGHT, 0.24))),
+            background: Some(Background::Color(color!(0x27272c))),
             text_color: Color::WHITE,
             border: Border {
-                color: VIOLET_LIGHT,
-                width: 1.2,
-                radius: 10.0.into(),
+                color: SILVER,
+                width: 1.0,
+                radius: 8.0.into(),
             },
             shadow: Shadow::default(),
         },
         button::Status::Pressed => button::Style {
-            background: Some(Background::Color(with_alpha(VIOLET, 0.28))),
-            text_color: Color::WHITE,
+            background: Some(Background::Color(CTA_BG)),
+            text_color: CTA_TEXT,
             border: Border {
-                color: VIOLET,
+                color: CTA_BG,
                 width: 1.0,
-                radius: 10.0.into(),
+                radius: 8.0.into(),
             },
             shadow: Shadow::default(),
         },
         button::Status::Disabled => button::Style {
-            background: Some(Background::Color(with_alpha(TEXT_DIM, 0.12))),
-            text_color: with_alpha(TEXT_MUTED, 0.55),
+            background: Some(Background::Color(INPUT_BG)),
+            text_color: TEXT_DIM,
             border: Border {
-                color: with_alpha(TEXT_DIM, 0.18),
+                color: BORDER_HAIRLINE,
                 width: 1.0,
-                radius: 10.0.into(),
+                radius: 8.0.into(),
             },
             shadow: Shadow::default(),
         },
     }
 }
 
-pub fn accent_action_button(accent: Color) -> impl Fn(&Theme, button::Status) -> button::Style {
-    move |_theme: &Theme, status: button::Status| match status {
+pub fn success_button(_theme: &Theme, status: button::Status) -> button::Style {
+    match status {
         button::Status::Active => button::Style {
-            background: Some(Background::Color(with_alpha(accent, 0.18))),
-            text_color: mix(accent, Color::WHITE, 0.45),
+            background: Some(Background::Color(with_alpha(SUCCESS, 0.14))),
+            text_color: SUCCESS,
             border: Border {
-                color: with_alpha(accent, 0.55),
+                color: with_alpha(SUCCESS, 0.55),
                 width: 1.0,
-                radius: 10.0.into(),
+                radius: 8.0.into(),
             },
             shadow: Shadow::default(),
         },
         button::Status::Hovered => button::Style {
-            background: Some(Background::Color(with_alpha(accent, 0.32))),
-            text_color: Color::WHITE,
+            background: Some(Background::Color(SUCCESS)),
+            text_color: CTA_TEXT,
             border: Border {
-                color: mix(accent, Color::WHITE, 0.20),
-                width: 1.2,
-                radius: 10.0.into(),
+                color: SUCCESS,
+                width: 1.0,
+                radius: 8.0.into(),
             },
             shadow: Shadow::default(),
         },
         button::Status::Pressed => button::Style {
-            background: Some(Background::Color(with_alpha(accent, 0.40))),
-            text_color: Color::WHITE,
+            background: Some(Background::Color(color!(0x16a34a))),
+            text_color: CTA_TEXT,
             border: Border {
-                color: accent,
+                color: color!(0x16a34a),
                 width: 1.0,
-                radius: 10.0.into(),
+                radius: 8.0.into(),
             },
             shadow: Shadow::default(),
         },
         button::Status::Disabled => button::Style {
-            background: Some(Background::Color(with_alpha(TEXT_DIM, 0.12))),
-            text_color: with_alpha(TEXT_MUTED, 0.5),
+            background: Some(Background::Color(INPUT_BG)),
+            text_color: TEXT_DIM,
             border: Border {
-                color: with_alpha(TEXT_DIM, 0.18),
+                color: BORDER_HAIRLINE,
                 width: 1.0,
-                radius: 10.0.into(),
+                radius: 8.0.into(),
             },
             shadow: Shadow::default(),
         },
@@ -434,98 +379,46 @@ pub fn accent_action_button(accent: Color) -> impl Fn(&Theme, button::Status) ->
 }
 
 pub fn chip_button(active: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
-    move |_theme: &Theme, status: button::Status| match status {
-        button::Status::Active => button::Style {
-            background: Some(Background::Color(if active {
-                with_alpha(CYAN, 0.20)
-            } else {
-                with_alpha(Color::WHITE, 0.05)
-            })),
-            text_color: if active { CYAN } else { TEXT_MUTED },
-            border: Border {
-                color: if active {
-                    with_alpha(CYAN, 0.65)
-                } else {
-                    with_alpha(VIOLET_LIGHT, 0.18)
-                },
-                width: 1.0,
-                radius: 8.0.into(),
-            },
-            shadow: Shadow::default(),
-        },
-        button::Status::Hovered => button::Style {
-            background: Some(Background::Color(if active {
-                with_alpha(CYAN, 0.28)
-            } else {
-                with_alpha(VIOLET_LIGHT, 0.15)
-            })),
-            text_color: Color::WHITE,
-            border: Border {
-                color: if active {
-                    CYAN
-                } else {
-                    with_alpha(VIOLET_LIGHT, 0.50)
-                },
-                width: 1.0,
-                radius: 8.0.into(),
-            },
-            shadow: Shadow::default(),
-        },
-        button::Status::Pressed => button::Style {
-            background: Some(Background::Color(with_alpha(VIOLET, 0.28))),
-            text_color: Color::WHITE,
-            border: Border {
-                color: VIOLET_LIGHT,
-                width: 1.0,
-                radius: 8.0.into(),
-            },
-            shadow: Shadow::default(),
-        },
-        button::Status::Disabled => button::Style {
-            background: Some(Background::Color(with_alpha(Color::WHITE, 0.02))),
-            text_color: with_alpha(TEXT_DIM, 0.6),
-            border: Border {
-                color: with_alpha(TEXT_DIM, 0.14),
-                width: 1.0,
-                radius: 8.0.into(),
-            },
-            shadow: Shadow::default(),
-        },
-    }
-}
-
-pub fn preset_card_button(
-    accent: Color,
-    selected: bool,
-) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |_theme: &Theme, status: button::Status| {
-        if selected {
+        if active {
             match status {
                 button::Status::Hovered => button::Style {
-                    background: Some(linear_gradient(
-                        0.7,
-                        with_alpha(accent, 0.32),
-                        with_alpha(CARD_BG_ELEVATED, 0.96),
-                    )),
-                    text_color: Color::WHITE,
+                    background: Some(Background::Color(Color::WHITE)),
+                    text_color: CTA_TEXT,
                     border: Border {
-                        color: mix(accent, Color::WHITE, 0.30),
-                        width: 1.8,
-                        radius: 12.0.into(),
+                        color: Color::WHITE,
+                        width: 1.0,
+                        radius: 6.0.into(),
                     },
                     shadow: Shadow::default(),
                 },
-                _ => button::Style {
-                    background: Some(linear_gradient(
-                        0.7,
-                        with_alpha(accent, 0.22),
-                        with_alpha(CARD_BG_ELEVATED, 0.92),
-                    )),
-                    text_color: Color::WHITE,
+                button::Status::Pressed => button::Style {
+                    background: Some(Background::Color(color!(0xd4d4d8))),
+                    text_color: CTA_TEXT,
                     border: Border {
-                        color: accent,
-                        width: 1.6,
-                        radius: 12.0.into(),
+                        color: color!(0xd4d4d8),
+                        width: 1.0,
+                        radius: 6.0.into(),
+                    },
+                    shadow: Shadow::default(),
+                },
+                button::Status::Disabled => button::Style {
+                    background: Some(Background::Color(BORDER_HAIRLINE)),
+                    text_color: TEXT_DIM,
+                    border: Border {
+                        color: BORDER_HAIRLINE,
+                        width: 1.0,
+                        radius: 6.0.into(),
+                    },
+                    shadow: Shadow::default(),
+                },
+                button::Status::Active => button::Style {
+                    background: Some(Background::Color(CTA_BG)),
+                    text_color: CTA_TEXT,
+                    border: Border {
+                        color: CTA_BG,
+                        width: 1.0,
+                        radius: 6.0.into(),
                     },
                     shadow: Shadow::default(),
                 },
@@ -533,47 +426,122 @@ pub fn preset_card_button(
         } else {
             match status {
                 button::Status::Hovered => button::Style {
-                    background: Some(Background::Color(with_alpha(accent, 0.15))),
+                    background: Some(Background::Color(CARD_BG_ELEVATED)),
                     text_color: Color::WHITE,
                     border: Border {
-                        color: with_alpha(accent, 0.68),
-                        width: 1.2,
-                        radius: 12.0.into(),
+                        color: SILVER,
+                        width: 1.0,
+                        radius: 6.0.into(),
                     },
                     shadow: Shadow::default(),
                 },
                 button::Status::Pressed => button::Style {
-                    background: Some(Background::Color(with_alpha(accent, 0.18))),
-                    text_color: Color::WHITE,
+                    background: Some(Background::Color(CTA_BG)),
+                    text_color: CTA_TEXT,
                     border: Border {
-                        color: accent,
-                        width: 1.2,
-                        radius: 12.0.into(),
+                        color: CTA_BG,
+                        width: 1.0,
+                        radius: 6.0.into(),
                     },
                     shadow: Shadow::default(),
                 },
                 button::Status::Disabled => button::Style {
-                    background: Some(Background::Color(with_alpha(CARD_BG, 0.5))),
-                    text_color: with_alpha(TEXT_DIM, 0.6),
+                    background: Some(Background::Color(INPUT_BG)),
+                    text_color: TEXT_DIM,
                     border: Border {
-                        color: with_alpha(CARD_BORDER, 0.1),
+                        color: color!(0x1f1f24),
                         width: 1.0,
-                        radius: 12.0.into(),
+                        radius: 6.0.into(),
                     },
                     shadow: Shadow::default(),
                 },
                 button::Status::Active => button::Style {
-                    background: Some(Background::Color(Color {
-                        r: 0.082,
-                        g: 0.063,
-                        b: 0.149,
-                        a: 0.72,
-                    })),
+                    background: Some(Background::Color(INPUT_BG)),
+                    text_color: TEXT_MUTED,
+                    border: Border {
+                        color: BORDER_HAIRLINE,
+                        width: 1.0,
+                        radius: 6.0.into(),
+                    },
+                    shadow: Shadow::default(),
+                },
+            }
+        }
+    }
+}
+
+pub fn preset_card_button(
+    selected: bool,
+    is_whatsapp: bool,
+) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_theme: &Theme, status: button::Status| {
+        let active_border = if is_whatsapp { SUCCESS } else { CTA_BG };
+        if selected {
+            match status {
+                button::Status::Hovered => button::Style {
+                    background: Some(Background::Color(color!(0x222228))),
+                    text_color: Color::WHITE,
+                    border: Border {
+                        color: if is_whatsapp { SUCCESS } else { Color::WHITE },
+                        width: 1.4,
+                        radius: 9.0.into(),
+                    },
+                    shadow: Shadow::default(),
+                },
+                _ => button::Style {
+                    background: Some(Background::Color(CARD_BG_ELEVATED)),
+                    text_color: Color::WHITE,
+                    border: Border {
+                        color: active_border,
+                        width: 1.3,
+                        radius: 9.0.into(),
+                    },
+                    shadow: Shadow::default(),
+                },
+            }
+        } else {
+            match status {
+                button::Status::Hovered => button::Style {
+                    background: Some(Background::Color(color!(0x18181d))),
+                    text_color: Color::WHITE,
+                    border: Border {
+                        color: if is_whatsapp {
+                            with_alpha(SUCCESS, 0.65)
+                        } else {
+                            SILVER
+                        },
+                        width: 1.0,
+                        radius: 9.0.into(),
+                    },
+                    shadow: Shadow::default(),
+                },
+                button::Status::Pressed => button::Style {
+                    background: Some(Background::Color(CARD_BG_ELEVATED)),
+                    text_color: Color::WHITE,
+                    border: Border {
+                        color: active_border,
+                        width: 1.2,
+                        radius: 9.0.into(),
+                    },
+                    shadow: Shadow::default(),
+                },
+                button::Status::Disabled => button::Style {
+                    background: Some(Background::Color(INPUT_BG)),
+                    text_color: TEXT_DIM,
+                    border: Border {
+                        color: color!(0x1f1f24),
+                        width: 1.0,
+                        radius: 9.0.into(),
+                    },
+                    shadow: Shadow::default(),
+                },
+                button::Status::Active => button::Style {
+                    background: Some(Background::Color(INPUT_BG)),
                     text_color: TEXT_PRIMARY,
                     border: Border {
-                        color: with_alpha(VIOLET_LIGHT, 0.16),
+                        color: BORDER_HAIRLINE,
                         width: 1.0,
-                        radius: 12.0.into(),
+                        radius: 9.0.into(),
                     },
                     shadow: Shadow::default(),
                 },
@@ -586,59 +554,55 @@ pub fn preset_card_button(
 
 pub fn text_input_style(_theme: &Theme, status: text_input::Status) -> text_input::Style {
     let border_color = match status {
-        text_input::Status::Active => with_alpha(VIOLET_LIGHT, 0.24),
-        text_input::Status::Hovered => with_alpha(VIOLET_LIGHT, 0.48),
-        text_input::Status::Focused => CYAN,
-        text_input::Status::Disabled => with_alpha(TEXT_DIM, 0.16),
+        text_input::Status::Active => BORDER_HAIRLINE,
+        text_input::Status::Hovered => BORDER_STRONG,
+        text_input::Status::Focused => CTA_BG,
+        text_input::Status::Disabled => color!(0x1f1f24),
     };
     text_input::Style {
         background: Background::Color(INPUT_BG),
         border: Border {
             color: border_color,
-            width: if matches!(status, text_input::Status::Focused) {
-                1.4
-            } else {
-                1.0
-            },
-            radius: 9.0.into(),
+            width: 1.0,
+            radius: 7.0.into(),
         },
         icon: TEXT_MUTED,
         placeholder: TEXT_DIM,
         value: TEXT_PRIMARY,
-        selection: with_alpha(VIOLET, 0.45),
+        selection: with_alpha(CTA_BG, 0.28),
     }
 }
 
 pub fn pick_list_style(_theme: &Theme, status: pick_list::Status) -> pick_list::Style {
     let border_color = match status {
-        pick_list::Status::Active => with_alpha(VIOLET_LIGHT, 0.28),
-        pick_list::Status::Hovered => with_alpha(CYAN, 0.65),
-        pick_list::Status::Opened => CYAN,
+        pick_list::Status::Active => BORDER_HAIRLINE,
+        pick_list::Status::Hovered => SILVER,
+        pick_list::Status::Opened => CTA_BG,
     };
     pick_list::Style {
         text_color: TEXT_PRIMARY,
         placeholder_color: TEXT_DIM,
-        handle_color: VIOLET_LIGHT,
+        handle_color: SILVER,
         background: Background::Color(INPUT_BG),
         border: Border {
             color: border_color,
             width: 1.0,
-            radius: 9.0.into(),
+            radius: 7.0.into(),
         },
     }
 }
 
 pub fn pick_list_menu_style(_theme: &Theme) -> menu::Style {
     menu::Style {
-        background: Background::Color(color!(0x140e28)),
+        background: Background::Color(CARD_BG_ELEVATED),
         border: Border {
-            color: with_alpha(VIOLET_LIGHT, 0.35),
+            color: BORDER_STRONG,
             width: 1.0,
-            radius: 10.0.into(),
+            radius: 8.0.into(),
         },
         text_color: TEXT_PRIMARY,
-        selected_text_color: Color::WHITE,
-        selected_background: linear_gradient(FRAC_PI_2, with_alpha(VIOLET, 0.72), with_alpha(MAGENTA, 0.55)),
+        selected_text_color: CTA_TEXT,
+        selected_background: Background::Color(CTA_BG),
     }
 }
 
@@ -648,91 +612,87 @@ pub fn checkbox_style(_theme: &Theme, status: checkbox::Status) -> checkbox::Sty
             let hovered = matches!(status, checkbox::Status::Hovered { .. });
             checkbox::Style {
                 background: if is_checked {
-                    linear_gradient(0.7, VIOLET, MAGENTA)
+                    Background::Color(CTA_BG)
                 } else {
                     Background::Color(INPUT_BG)
                 },
-                icon_color: Color::WHITE,
+                icon_color: CTA_TEXT,
                 border: Border {
-                    color: if is_checked {
-                        VIOLET_LIGHT
-                    } else if hovered {
-                        CYAN
+                    color: if is_checked || hovered {
+                        CTA_BG
                     } else {
-                        with_alpha(VIOLET_LIGHT, 0.35)
+                        BORDER_STRONG
                     },
-                    width: 1.3,
-                    radius: 5.0.into(),
+                    width: 1.2,
+                    radius: 4.0.into(),
                 },
-                text_color: Some(if hovered { Color::WHITE } else { TEXT_PRIMARY }),
+                text_color: Some(if hovered || is_checked {
+                    TEXT_PRIMARY
+                } else {
+                    TEXT_SECONDARY
+                }),
             }
         }
         checkbox::Status::Disabled { is_checked } => checkbox::Style {
             background: Background::Color(if is_checked {
-                with_alpha(VIOLET, 0.3)
+                BORDER_STRONG
             } else {
-                with_alpha(INPUT_BG, 0.5)
+                INPUT_BG
             }),
-            icon_color: with_alpha(Color::WHITE, 0.5),
+            icon_color: TEXT_DIM,
             border: Border {
-                color: with_alpha(TEXT_DIM, 0.25),
+                color: BORDER_HAIRLINE,
                 width: 1.0,
-                radius: 5.0.into(),
+                radius: 4.0.into(),
             },
             text_color: Some(TEXT_DIM),
         },
     }
 }
 
-pub fn slider_style(accent: Color) -> impl Fn(&Theme, slider::Status) -> slider::Style {
-    move |_theme: &Theme, status: slider::Status| {
-        let is_active = matches!(status, slider::Status::Hovered | slider::Status::Dragged);
-        slider::Style {
-            rail: slider::Rail {
-                backgrounds: (
-                    linear_gradient(FRAC_PI_2, VIOLET, accent),
-                    Background::Color(with_alpha(Color::WHITE, 0.12)),
-                ),
-                width: 5.0,
-                border: Border {
-                    color: Color::TRANSPARENT,
-                    width: 0.0,
-                    radius: 2.5.into(),
-                },
+pub fn slider_style(_theme: &Theme, status: slider::Status) -> slider::Style {
+    let is_active = matches!(status, slider::Status::Hovered | slider::Status::Dragged);
+    slider::Style {
+        rail: slider::Rail {
+            backgrounds: (
+                Background::Color(if is_active { Color::WHITE } else { SILVER }),
+                Background::Color(BORDER_HAIRLINE),
+            ),
+            width: 4.0,
+            border: Border {
+                color: Color::TRANSPARENT,
+                width: 0.0,
+                radius: 2.0.into(),
             },
-            handle: slider::Handle {
-                shape: slider::HandleShape::Circle {
-                    radius: if is_active { 8.5 } else { 7.0 },
-                },
-                background: Background::Color(if is_active {
-                    Color::WHITE
-                } else {
-                    mix(accent, Color::WHITE, 0.3)
-                }),
-                border_width: 2.0,
-                border_color: accent,
+        },
+        handle: slider::Handle {
+            shape: slider::HandleShape::Circle {
+                radius: if is_active { 7.5 } else { 6.0 },
             },
-        }
+            background: Background::Color(CTA_BG),
+            border_width: 1.5,
+            border_color: BG_BASE,
+        },
     }
 }
 
-pub fn progress_bar_style(_theme: &Theme) -> progress_bar::Style {
-    progress_bar::Style {
-        background: Background::Color(with_alpha(Color::WHITE, 0.09)),
-        bar: linear_gradient_3(FRAC_PI_2, VIOLET, MAGENTA, CYAN),
+pub fn progress_bar_style(is_done: bool) -> impl Fn(&Theme) -> progress_bar::Style {
+    move |_theme: &Theme| progress_bar::Style {
+        background: Background::Color(INPUT_BG),
+        bar: Background::Color(if is_done { SUCCESS } else { CTA_BG }),
         border: Border {
-            color: with_alpha(VIOLET_LIGHT, 0.18),
+            color: BORDER_HAIRLINE,
             width: 1.0,
-            radius: 4.0.into(),
+            radius: 3.0.into(),
         },
     }
 }
 
 pub fn scrollable_style(_theme: &Theme, status: scrollable::Status) -> scrollable::Style {
     let scroller_color = match status {
-        scrollable::Status::Active => with_alpha(VIOLET_LIGHT, 0.25),
-        scrollable::Status::Hovered { .. } => with_alpha(VIOLET_LIGHT, 0.45),
-        scrollable::Status::Dragged { .. } => CYAN,
+        scrollable::Status::Active => color!(0x2e2e35),
+        scrollable::Status::Hovered { .. } => color!(0x52525b),
+        scrollable::Status::Dragged { .. } => SILVER,
     };
     let rail = scrollable::Rail {
         background: None,
